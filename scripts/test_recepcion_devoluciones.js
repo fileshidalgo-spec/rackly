@@ -83,7 +83,7 @@ async function main() {
   stub.__clear()
   stub.__setTable('recepcion_registros', [])
   await crearRecepciones([filaNueva()], USUARIO, { tipoRecepcion: 'devolucion' })
-  let inserts = stub.__insertCalls().filter((c) => c.table === 'recepcion_registros')
+  let inserts = stub.__upsertCalls().filter((c) => c.table === 'recepcion_registros')
   let payload = Array.isArray(inserts[0]?.payload) ? inserts[0].payload[0] : inserts[0]?.payload
   check('devolucion → tipo_recepcion=devolucion', payload?.tipo_recepcion === 'devolucion', JSON.stringify(payload?.tipo_recepcion))
   check('guia_id compartido por las filas', Boolean(payload?.guia_id))
@@ -92,7 +92,7 @@ async function main() {
   stub.__clear()
   stub.__setTable('recepcion_registros', [])
   await crearRecepciones([filaNueva({ tipoDocumento: 'Guia', numeroDocumento: 'T005-0000001' })], USUARIO)
-  inserts = stub.__insertCalls().filter((c) => c.table === 'recepcion_registros')
+  inserts = stub.__upsertCalls().filter((c) => c.table === 'recepcion_registros')
   payload = Array.isArray(inserts[0]?.payload) ? inserts[0].payload[0] : inserts[0]?.payload
   check('default (sin opciones) → tipo_recepcion=guia', payload?.tipo_recepcion === 'guia', JSON.stringify(payload?.tipo_recepcion))
 
@@ -319,7 +319,7 @@ LOTE DEL SISTEMA :             O
     USUARIO,
     { tipoRecepcion: 'devolucion' }
   )
-  const insertsRq = stub.__insertCalls().filter((c) => c.table === 'recepcion_registros')
+  const insertsRq = stub.__upsertCalls().filter((c) => c.table === 'recepcion_registros')
   const payloadRq = Array.isArray(insertsRq[0]?.payload) ? insertsRq[0].payload[0] : insertsRq[0]?.payload
   check('alta RQ → tipo_documento «Requisición de devolución»', payloadRq?.tipo_documento === 'Requisición de devolución', payloadRq?.tipo_documento)
   check('alta RQ → empresa_origen = solicitante', /CANALES MORI/i.test(payloadRq?.empresa_origen ?? ''), payloadRq?.empresa_origen)

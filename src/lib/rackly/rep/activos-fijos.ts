@@ -14,8 +14,11 @@
  * serie» libera el formato para artículos con OTRO inicio de serie.
  *
  * IDEMPOTENCIA (M-1, mismo patrón de recepcion_registros): uuid_sync por
- * activo con índice único — un reintento tras un fallo de red no duplica
- * (23505 → aviso honesto, nunca silencio).
+ * activo con índice único, generado por el CALLER y ESTABLE entre reintentos
+ * (useLoteUuidSync, liberado al éxito) + upsert DO NOTHING por uuid_sync —
+ * el chunk ya insertado se SALTA y el documento siempre termina completo
+ * (C3, auditoría 2026-11-19; antes los uuids se regeneraban en cada llamada
+ * y un reintento tras éxito parcial duplicaba TODAS las filas).
  *
  * RÓTULOS: se reutiliza ImprimirRotulosDialog con formato 'rep' (código
  * grande + QR único por activo); la banda META del builder REP imprime
@@ -104,12 +107,23 @@ export function motivoInvalidoActivo(a: ActivoFijoNuevo): string | null {
 /** Registro en BD por LOTES de 500 (mismo patrón chunk de crearRecepciones). */
 const CHUNK = 500
 
+/**
+ * Registra el documento NUEVO de activos fijos.
+ * C3 (auditoría 2026-11-19): los uuid_sync VIENEN DEL CALLER (useLoteUuidSync:
+ * generados una vez y ESTABLES entre reintentos, liberados al éxito) — antes
+ * se regeneraban aquí en cada llamada y un reintento tras éxito parcial
+ * duplicaba TODAS las filas. Con upsert DO NOTHING por uuid_sync, el chunk
+ * ya insertado se SALTA y el documento siempre termina completo; la
+ * re-lectura por uuid_sync devuelve los ids de TODAS las filas (las de esta
+ * llamada y las de intentos previos) para los rótulos QR.
+ */
 export async function registrarActivosFijos(
   activos: ActivoFijoNuevo[],
   doc: { fecha: string; guia: string; oc: string },
-  usuario: { id: string; nombre: string; correo: string }
+  usuario: { id: string; nombre: string; correo: string },
+  uuids?: string[]
 ): Promise<{ ids: string[] }> {
-  const filas = activos.map((a) => ({
+  const filas = activos.map((a, i) => ({
     fecha: doc.fecha,
     guia: doc.guia.trim(),
     oc: (doc.oc ?? '').trim(),
@@ -120,18 +134,26 @@ export async function registrarActivosFijos(
     usuario_id: usuario.id,
     usuario_nombre: usuario.nombre ?? '',
     usuario_correo: usuario.correo ?? '',
-    uuid_sync: nuevoUuid(),
+    // C3: uuid ESTABLE del caller; sin él (edición, backlog) se genera aquí.
+    uuid_sync: uuids?.[i]?.trim() || nuevoUuid(),
   }))
-  const ids: string[] = []
   for (let i = 0; i < filas.length; i += CHUNK) {
     const lote = filas.slice(i, i + CHUNK)
-    const { data, error } = await dataClient.from('rep_activos_fijos').insert(lote).select('id')
-    if (error) {
-      if (String((error as { code?: string }).code ?? '').includes('23505')) {
-        throw new Error('Estos activos ya fueron registrados (reintento detectado — nada se duplicó).')
-      }
-      throw error
-    }
+    const { error } = await dataClient
+      .from('rep_activos_fijos')
+      .upsert(lote, { onConflict: 'uuid_sync', ignoreDuplicates: true })
+    if (error) throw error
+  }
+  // ids COMPLETOS: re-lectura por uuid_sync (cubre filas insertadas en un
+  // intento anterior — el upsert DO NOTHING no las devuelve).
+  const uuidsUsados = filas.map((f) => f.uuid_sync)
+  const ids: string[] = []
+  for (let i = 0; i < uuidsUsados.length; i += CHUNK) {
+    const { data, error } = await dataClient
+      .from('rep_activos_fijos')
+      .select('id')
+      .in('uuid_sync', uuidsUsados.slice(i, i + CHUNK))
+    if (error) throw error
     for (const f of (data ?? []) as Array<{ id: string }>) ids.push(f.id)
   }
   return { ids }

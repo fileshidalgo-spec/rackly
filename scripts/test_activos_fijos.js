@@ -26,10 +26,9 @@ const {
 const { construirZPLRotuloRep } = require('@/lib/rackly/zebra')
 const {
   __setTable,
-  __setInsertResult,
   __setUpdateData,
   __setDeleteResult,
-  __insertCalls,
+  __upsertCalls,
   __updateCalls,
   __eqCalls,
 } = require('@/lib/supabase/client')
@@ -75,30 +74,63 @@ check('motivoInvalidoActivo: activación inválida → motivo', motivoInvalidoAc
 check('motivoInvalidoActivo: sin activación (null) → OK', motivoInvalidoActivo({ ...activoOK, activacion: null }) === null)
 check('motivoInvalidoActivo: excepción con código válido → null', motivoInvalidoActivo({ ...activoOK, articulo: 'AF-2024-001', conExcepcion: true }) === null)
 
-console.log('── REGISTRO idempotente (payload real vía stub) ──')
-async function pruebasRegistro() {
-  __setInsertResult({ data: [{ id: 'af-1' }, { id: 'af-2' }], error: null })
-  const res = await registrarActivosFijos(
-    [
-      { articulo: '12000022', descripcion: 'TORNO 3 EJES', activacion: 'sn-88213', conExcepcion: false },
-      { articulo: 'AF-2024-001', descripcion: 'COMPRESOR', activacion: null, conExcepcion: true },
-    ],
-    { fecha: '2026-11-17', guia: 'T001-12345', oc: 'OC-777' },
-    { id: 'u-1', nombre: 'Operador', correo: 'op@rackly.pe' }
-  )
-  check('registrar devuelve 2 ids', res.ids.length === 2 && res.ids[0] === 'af-1' && res.ids[1] === 'af-2', JSON.stringify(res))
-  const calls = __insertCalls().filter((c) => c.table === 'rep_activos_fijos')
-  check('1 insert a rep_activos_fijos (lote único)', calls.length === 1, JSON.stringify(calls.length))
-  const filas = calls[0]?.payload ?? []
-  check('2 filas en el lote', Array.isArray(filas) && filas.length === 2)
-  const f1 = filas[0] ?? {}
-  check('fila lleva documento (guía, OC, fecha)', f1.guia === 'T001-12345' && f1.oc === 'OC-777' && f1.fecha === '2026-11-17')
-  check('activación se NORMALIZA a mayúsculas (SN-88213)', f1.activacion === 'SN-88213')
-  check('sin activación → null (opción «aún no tiene»)', filas[1]?.activacion === null)
-  check('excepción persiste con_excepcion=true', filas[1]?.con_excepcion === true)
-  check('uuid_sync presente por fila (idempotencia M-1)', typeof f1.uuid_sync === 'string' && f1.uuid_sync.length > 10 && typeof filas[1]?.uuid_sync === 'string')
-  check('usuario adjunto (id, nombre, correo)', f1.usuario_id === 'u-1' && f1.usuario_nombre === 'Operador' && f1.usuario_correo === 'op@rackly.pe')
-  check('artículo normalizado a mayúsculas', f1.articulo === '12000022' && filas[1]?.articulo === 'AF-2024-001')
+  console.log('── REGISTRO idempotente (payload real vía stub, contrato C3 2026-11-19) ──')
+  async function pruebasRegistro() {
+    // C3: los uuid_sync VIENEN DEL CALLER (useLoteUuidSync: estables entre
+    // reintentos, liberados al éxito). La re-lectura de ids por uuid_sync
+    // resuelve con la tabla enlatada — enlatamos las filas del documento.
+    __setTable('rep_activos_fijos', [
+      { id: 'af-1', uuid_sync: 'uuid-A' },
+      { id: 'af-2', uuid_sync: 'uuid-B' },
+    ])
+    const uuidsLote = ['uuid-A', 'uuid-B']
+    const res = await registrarActivosFijos(
+      [
+        { articulo: '12000022', descripcion: 'TORNO 3 EJES', activacion: 'sn-88213', conExcepcion: false },
+        { articulo: 'AF-2024-001', descripcion: 'COMPRESOR', activacion: null, conExcepcion: true },
+      ],
+      { fecha: '2026-11-17', guia: 'T001-12345', oc: 'OC-777' },
+      { id: 'u-1', nombre: 'Operador', correo: 'op@rackly.pe' },
+      uuidsLote
+    )
+    check('registrar devuelve 2 ids (re-lectura por uuid_sync)', res.ids.length === 2 && res.ids[0] === 'af-1' && res.ids[1] === 'af-2', JSON.stringify(res))
+    const calls = __upsertCalls().filter((c) => c.table === 'rep_activos_fijos')
+    check('1 upsert a rep_activos_fijos (lote único)', calls.length === 1, String(calls.length))
+    check('upsert DO NOTHING por uuid_sync (onConflict + ignoreDuplicates)', calls[0]?.opts?.onConflict === 'uuid_sync' && calls[0]?.opts?.ignoreDuplicates === true, JSON.stringify(calls[0]?.opts))
+    const filas = calls[0]?.payload ?? []
+    check('2 filas en el lote', Array.isArray(filas) && filas.length === 2)
+    const f1 = filas[0] ?? {}
+    check('fila lleva documento (guía, OC, fecha)', f1.guia === 'T001-12345' && f1.oc === 'OC-777' && f1.fecha === '2026-11-17')
+    check('activación se NORMALIZA a mayúsculas (SN-88213)', f1.activacion === 'SN-88213')
+    check('sin activación → null (opción «aún no tiene»)', filas[1]?.activacion === null)
+    check('excepción persiste con_excepcion=true', filas[1]?.con_excepcion === true)
+    check('uuid_sync = el uuid ESTABLE del CALLER (C3)', f1.uuid_sync === 'uuid-A' && filas[1]?.uuid_sync === 'uuid-B', JSON.stringify(filas.map((f) => f.uuid_sync)))
+    check('usuario adjunto (id, nombre, correo)', f1.usuario_id === 'u-1' && f1.usuario_nombre === 'Operador' && f1.usuario_correo === 'op@rackly.pe')
+    check('artículo normalizado a mayúsculas', f1.articulo === '12000022' && filas[1]?.articulo === 'AF-2024-001')
+
+    // REINTENTO tras éxito parcial: MISMOS uuids → las filas ya insertadas
+    // se SALTAN (upsert DO NOTHING) y el documento TERMINA COMPLETO (C3).
+    const resRetry = await registrarActivosFijos(
+      [
+        { articulo: '12000022', descripcion: 'TORNO 3 EJES', activacion: 'sn-88213', conExcepcion: false },
+        { articulo: 'AF-2024-001', descripcion: 'COMPRESOR', activacion: null, conExcepcion: true },
+      ],
+      { fecha: '2026-11-17', guia: 'T001-12345', oc: 'OC-777' },
+      { id: 'u-1', nombre: 'Operador', correo: 'op@rackly.pe' },
+      uuidsLote
+    )
+    check('reintento con los MISMOS uuids: ids COMPLETOS, nada se duplica', resRetry.ids.length === 2 && resRetry.ids[0] === 'af-1' && resRetry.ids[1] === 'af-2', JSON.stringify(resRetry))
+    const callsRetry = __upsertCalls().filter((c) => c.table === 'rep_activos_fijos')
+    check('reintento usa uuid_sync IDÉNTICO al primer intento (estables)', JSON.stringify((callsRetry[1]?.payload ?? []).map((f) => f.uuid_sync)) === JSON.stringify(['uuid-A', 'uuid-B']), JSON.stringify((callsRetry[1]?.payload ?? []).map((f) => f.uuid_sync)))
+
+    // Sin uuids del caller (camino de EDICIÓN, backlog): se generan por fila.
+    await registrarActivosFijos(
+      [{ articulo: '12000099', descripcion: 'X', activacion: null, conExcepcion: false }],
+      { fecha: '2026-11-17', guia: 'T001-12345', oc: 'OC-777' },
+      { id: 'u-1', nombre: 'Operador', correo: 'op@rackly.pe' }
+    )
+    const sinUuids = __upsertCalls().filter((c) => c.table === 'rep_activos_fijos').at(-1)?.payload?.[0]
+    check('sin uuids del caller: uuid_sync generado por fila (edición sin romper)', typeof sinUuids?.uuid_sync === 'string' && sinUuids.uuid_sync.length > 10 && sinUuids.uuid_sync !== 'uuid-A', sinUuids?.uuid_sync)
 
   console.log('── LISTADO + AGRUPACIÓN por documento ──')
   __setTable('rep_activos_fijos', [
@@ -155,7 +187,7 @@ async function pruebasRegistro() {
   __setUpdateData({ data: [{ id: 'af-1' }], error: null })
   __setUpdateData({ data: [{ id: 'af-2' }], error: null })
   __setDeleteResult({ data: [{ id: 'af-3' }], error: null })
-  __setInsertResult({ data: [{ id: 'af-nuevo' }], error: null })
+  __setTable('rep_activos_fijos', [{ id: 'af-nuevo', uuid_sync: 'uuid-nueva' }])
   const res1 = await guardarEdicionAF({
     docOriginal,
     docNuevo: { fecha: '2026-11-17', guia: 'T001-12345', oc: 'OC-999' },
@@ -175,7 +207,7 @@ async function pruebasRegistro() {
   check('update fila B: contenido editado + activación null', upd1[1]?.payload?.descripcion === 'FRESADORA CNC' && upd1[1]?.payload?.activacion === null)
   const eqU = __eqCalls().filter((c) => c.table === 'rep_activos_fijos' && c.col === 'id')
   check('updates por ID exacto (nunca por documento)', eqU.some((c) => c.val === 'af-1') && eqU.some((c) => c.val === 'af-2'))
-  const ins1 = __insertCalls().filter((c) => c.table === 'rep_activos_fijos')
+  const ins1 = __upsertCalls().filter((c) => c.table === 'rep_activos_fijos')
   const nuevaFila = (ins1.at(-1)?.payload ?? [])[0] ?? {}
   check('la fila NUEVA lleva el documento nuevo + uuid_sync', nuevaFila.oc === 'OC-999' && typeof nuevaFila.uuid_sync === 'string' && nuevaFila.uuid_sync.length > 10)
   check('la fila nueva lleva usuario', nuevaFila.usuario_id === 'u-1')

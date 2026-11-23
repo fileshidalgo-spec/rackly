@@ -213,6 +213,51 @@ async function main() {
   const errAt = await capturaError(() => eliminarAtencion('at1'))
   check('atención no borrada → ELIMINAR_BLOQUEADO (patrón repetido, paso 3)', codigoControladoDe(errAt) === ERR_ELIMINAR_BLOQUEADO)
 
+  console.log('\n[7] GUARD C1 (auditoría 2026-11-19) — borrar filas YA TRANSFERIDAS queda BLOQUEADO')
+  // Antes: el DELETE era ciego — una fila con envíos de Tránsito se borraba
+  // igual y su ingreso en kardex/piso quedaba huérfano (semáforo fantasma,
+  // misma clase del incidente 10-29). Ahora se consulta la columna transito
+  // ANTES del delete y se aborta con mensaje accionable; el DELETE jamás se
+  // ejecuta (el __setDeleteResult enlatado queda como canario sin consumir).
+  stub.__clear()
+  stub.__setTable('recepcion_registros', [
+    fila('A', { transito: { v: 1, envios: [{ uuid: 'e1' }] } }),
+  ])
+  stub.__setDeleteResult({ data: [{ id: 'A' }], error: null }) // canario: NUNCA debe llegar
+  const errC1 = await capturaError(() => eliminarRecepcion('A'))
+  check('fila transferida → ELIMINAR_BLOQUEADO ANTES del delete', codigoControladoDe(errC1) === ERR_ELIMINAR_BLOQUEADO, JSON.stringify(errC1))
+  check('mensaje accionable (revertir en Tránsito / reversa supervisor)', errC1 && errC1.message.includes('Tránsito') && errC1.message.includes('reversa'), errC1 && errC1.message)
+  check('el guard consultó la columna transito por id exacto', stub.__eqCalls().some((c) => c.col === 'id' && c.val === 'A'))
+
+  stub.__clear()
+  stub.__setTable('recepcion_registros', [
+    fila('A', { guia_id: 'g9' }),
+    fila('B', { guia_id: 'g9', transito: { v: 1, envios: [{ uuid: 'e1' }, { uuid: 'e2' }] } }),
+  ])
+  stub.__setDeleteResult({ data: [{ id: 'A' }, { id: 'B' }], error: null }) // canario
+  const errC1Guia = await capturaError(() => eliminarGuia({ guiaId: 'g9', tipoDocumento: 'Guia', numeroDocumento: 'T-9' }))
+  check('guía con filas transferidas → ELIMINAR_BLOQUEADO por guia_id (M-2)', codigoControladoDe(errC1Guia) === ERR_ELIMINAR_BLOQUEADO, JSON.stringify(errC1Guia))
+  check('el mensaje reporta el CONTEO de filas transferidas', errC1Guia && errC1Guia.message.includes('1 fila(s)'), errC1Guia && errC1Guia.message)
+
+  // Respaldo sin guiaId (tipo+número — filas pre-migración): mismo guard.
+  stub.__clear()
+  stub.__setTable('recepcion_registros', [
+    fila('X', { transito: { v: 1, envios: [{ uuid: 'e1' }] } }),
+  ])
+  const errC1Ref = await capturaError(() => eliminarGuia({ tipoDocumento: 'Guia', numeroDocumento: 'T-8' }))
+  check('respaldo sin guiaId (tipo+número) también guarda', codigoControladoDe(errC1Ref) === ERR_ELIMINAR_BLOQUEADO, JSON.stringify(errC1Ref))
+
+  // Sin envíos → el borrado honesto SIGUE funcionando (regresión 0 del guard).
+  stub.__clear()
+  stub.__setTable('recepcion_registros', [fila('A', { guia_id: 'g10' }), fila('B', { guia_id: 'g10' })])
+  stub.__setDeleteResult({ data: [{ id: 'A' }, { id: 'B' }], error: null })
+  const errC1Ok = await capturaError(() => eliminarGuia({ guiaId: 'g10', tipoDocumento: 'Guia', numeroDocumento: 'T-10' }))
+  check('guía SIN envíos → delete procede (regresión 0)', errC1Ok === null, errC1Ok && errC1Ok.message)
+  stub.__setTable('recepcion_registros', [fila('Z')])
+  stub.__setDeleteResult({ data: [{ id: 'Z' }], error: null })
+  const errC1FilaOk = await capturaError(() => eliminarRecepcion('Z'))
+  check('fila SIN envíos → delete procede (regresión 0)', errC1FilaOk === null, errC1FilaOk && errC1FilaOk.message)
+
   // ─── Resumen ───
   console.log(`\n════════ RESULTADO: ${pasados} pasados, ${fallidos} fallidos ════════`)
   process.exit(fallidos > 0 ? 1 : 0)

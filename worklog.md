@@ -1437,3 +1437,22 @@ El usuario entregó el token de la Supabase Management API; se ejecutó el únic
 - UI: botones habilitados SIEMPRE (títulos explican el efecto); líneas ubicadas con badge ámbar «ubicado» + X deshabilitado; aviso al abrir edición con congeladas; diálogo de eliminación con consecuencia dinámica (ubicadas → devolución; tránsito → desaparecen de Tránsito); toast final con reversas.
 - Verificación: test transaccional BEGIN…ROLLBACK en la BD REAL de producción — 7 escenarios en 1 sesión (edición mixta OK, 2 rechazos LINEA_UBICADA_CONGELADA, eliminar con reversa OK + stock borrado a fila + devolución en kardex + sin huérfanos, STOCK_CONSUMIDO con salida simulada, camino 100% tránsito intacto) — 0 persistencia. Suite node ampliada con el contrato de wrappers (6 checks) → **60/60 suites** · tsc 0 · eslint 0 · build OK.
 - Deploy 3d0cc56 (sello 202611172321-3d0cc56), string de reversa presente en el bundle vivo. Migración: scripts/migracion_rep_edicion_mixta_1117.sql; test BD: /home/z/my-project/scripts/test_rep_mixed_rpc.py.
+
+---
+Task ID: auditoria-accesos-y-correcciones-20261123
+Agent: Main Agent
+Task: «revisar que accesos nos falta de github, cloudflare y supabase» + re-publicación de las correcciones C1–C4 de la auditoría integral 2026-11-19 (el commit local 1960311 se perdió al re-clonar el repo fuera de esta sesión).
+
+Work Log (1.1–8):
+- 1.2 (accesos verificados en vivo, sin exponer secretos): GitHub PAT nuevo ✅ (API /repos: push=True pull=True admin=True, login fileshidalgo-spec; los 2 PATs viejos y la credencial del remote estaban MUERTOS — API 401, la vieja solo leía por protocolo git) · Supabase MAPI ✅ (proyecto Rackly ACTIVE_HEALTHY sa-east-1; SQL HTTP 201; anon key ✅ HTTP 200 — la app opera normal) · Cloudflare ✗ (los 2 tokens «Invalid API Token», wrangler sin auth — Pages despliega solo por la integración de GitHub, el token CF solo hace falta para deploy directo/gestión).
+- 2 (recuperación del repo): rackly/ había sido RE-CLONADO (shallow, branch backup/agosto-ocupacion 0fde678 — 339/560 divergente de main) y el commit local 1960311 (C1–C4) NUNCA llegó al servidor: la copia local se perdió con el re-clone. git fetch --unshallow + checkout -B main origin/main (f6d7034) → historia completa restaurada y limpia.
+- 3 (reconstrucción C1–C3 desde el informe de auditoría 2026-11-19; C4 ya vive en la BD): C1 guard honesto en eliminarGuia/eliminarRecepcion — consulta la columna transito ANTES del delete y aborta con ELIMINAR_BLOQUEADO accionable (revertir en Tránsito / reversa con supervisor); cubre el respaldo sin guia_id (tipo+número, filas pre-migración) · C2 los chunks de crearRecepciones van por upsert(onConflict:'uuid_sync', ignoreDuplicates:true) — el chunk ya insertado se SALTA y el documento SIEMPRE termina completo (antes un 23505 abortaba los restantes) · C3 registrarActivosFijos recibe los uuid_sync del caller (useLoteUuidSync en ActivosFijosTab: estables entre reintentos, liberados al éxito) + upsert DO NOTHING + re-lectura de ids por uuid_sync (rótulos QR completos tras un reintento).
+- 4 (tests al nuevo contrato): test_recepcion_chunk (upsert 500/500/200, error real se propaga, 23505 ya no se enmascara), test_recepcion_devoluciones (payloads vía __upsertCalls), test_activos_fijos (uuids estables del caller + re-lectura ids + reintento idempotente), test_recepcion_delete_honesto sección [7] (guard C1: aborta ANTES del delete, conteo en el mensaje, regresión 0 sin envíos) → **60/60 suites · tsc 0 · eslint 0 · build 0**.
+- 5/6 (sin conflictos): C1/C2 tocan solo caminos de Recepción Insumos (Tránsito conserva sus RPCs con locks); C3 solo el ALTA de Activos Fijos (la edición queda en backlog como M-clase documentado en el informe).
+- 7 (deploy): push a origin/main con el PAT nuevo → Pages auto-despliega; sello verificado en rackly.pages.dev/version.json.
+- 8 (accesos): pendientes documentados — token Cloudflare nuevo (opcional) y service_role nueva para scripts antiguos (la embebida rota da 401); limpieza recomendada de 8 credenciales muertas en scripts/.
+
+Stage Summary:
+- C1–C4 publicados en producción tras perderse el commit local (causa: re-clone ajeno a esta sesión). La BD ya tenía C4/M2 (PREPICKING_OCUPADO + locks) desde el 11-19 vía MAPI — este commit completa el lado de código.
+- Sin conflictos con otras pestañas ni migraciones nuevas (todo el lado BD ya está vivo).
+- Pendiente fuera de código: token CF opcional, service_role nueva para scripts viejos, higiene de credenciales muertas.

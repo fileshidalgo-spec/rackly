@@ -51,6 +51,7 @@ import {
   type RotuloAImprimir,
 } from '@/components/rackly/recepcion/ImprimirRotulosDialog'
 import type { EncabezadoRotulo } from '@/lib/rackly/zebra'
+import { useLoteUuidSync } from '@/lib/rackly/recepcion-idempotencia'
 
 type ModalRotulos = { rotulos: RotuloAImprimir[]; encabezado: EncabezadoRotulo; nota: string } | null
 
@@ -103,6 +104,11 @@ export function ActivosFijosTab() {
   const [modal, setModal] = useState<ModalRotulos>(null)
   const [ultimos, setUltimos] = useState<ActivoFijoDB[]>([])
   const [editando, setEditando] = useState<ModoEdicion>(null)
+
+  // C3 (auditoría 2026-11-19): uuid_sync del ALTA generados UNA VEZ y
+  // estables entre reintentos (fallo de red / éxito parcial); liberados al
+  // éxito para que el siguiente documento empiece con un lote nuevo.
+  const loteUuid = useLoteUuidSync()
 
   const autocompletado = useMemo(() => autocompletarArticuloAF(sufijo), [sufijo])
   const articuloActual = conExcepcion
@@ -388,8 +394,11 @@ export function ActivosFijosTab() {
       const res = await registrarActivosFijos(
         activos,
         { fecha: fFecha, guia: fGuia, oc: fOc },
-        { id: perfil?.id ?? '', nombre: perfil?.nombre ?? '', correo: perfil?.correo ?? '' }
+        { id: perfil?.id ?? '', nombre: perfil?.nombre ?? '', correo: perfil?.correo ?? '' },
+        loteUuid.paraFilas(activos.length)
       )
+      // Éxito → lote liberado: el siguiente documento genera uuids NUEVOS.
+      loteUuid.liberar()
       toast.success(`Activos fijos registrados: ${res.ids.length} activo(s) · guía ${fGuia.trim()}`)
       const encabezado: EncabezadoRotulo = {
         fecha: fFecha,

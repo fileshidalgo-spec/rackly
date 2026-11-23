@@ -511,20 +511,19 @@ export async function crearRecepciones(
   // FIX auditoría 2026-10-16: inserción por LOTES de 500 — antes iba TODO en
   // UNA petición (30 artículos × 44 paletas = hasta 1.320 filas, ~payload
   // grande con riesgo timeout/413 y todo-o-nada). Mismo patrón que
-  // addMovimientosBatch/mergeCatalogo. El índice único de uuid_sync mantiene
-  // la idempotencia entre chunks (reintento tras éxito parcial detecta
-  // duplicados y avisa).
+  // addMovimientosBatch/mergeCatalogo.
   const CHUNK = 500
   for (let i = 0; i < filas.length; i += CHUNK) {
-    const { error } = await dataClient.from('recepcion_registros').insert(filas.slice(i, i + CHUNK))
-    if (error) {
-      // Reintento tras éxito perdido: el índice único de uuid_sync marca el
-      // duplicado — se informa como aviso, no como error técnico.
-      if (String((error as { code?: string }).code ?? '').includes('23505')) {
-        throw errorControlado(ERR_DUPLICADO, 'Estas filas ya fueron registradas (reintento detectado).')
-      }
-      throw error
-    }
+    // C2 (auditoría 2026-11-19): upsert DO NOTHING por uuid_sync — un chunk
+    // ya insertado (reintento tras éxito parcial) se SALTA en vez de abortar
+    // los restantes con 23505 (antes la guía quedaba sin sus últimas paletas
+    // para siempre, bajo un mensaje que sonaba a éxito). El índice único de
+    // uuid_sync mantiene la idempotencia: el documento SIEMPRE termina
+    // completo y un reintento no duplica nada.
+    const { error } = await dataClient
+      .from('recepcion_registros')
+      .upsert(filas.slice(i, i + CHUNK), { onConflict: 'uuid_sync', ignoreDuplicates: true })
+    if (error) throw error
   }
   return guiaId
 }
@@ -644,7 +643,31 @@ export async function abrirFotoGuia(fotoUrl: string): Promise<void> {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
+/** Nº de envíos de Tránsito en la columna transito (jsonb {v:1, envios:[…]}). */
+function enviosDeTransito(raw: unknown): number {
+  const envios = (raw as Record<string, unknown> | null)?.envios
+  return Array.isArray(envios) ? envios.length : 0
+}
+
 export async function eliminarRecepcion(id: string): Promise<void> {
+  // GUARD C1 (auditoría 2026-11-19): el DELETE era ciego — una fila YA
+  // TRANSFERIDA por Tránsito se borraba igual y su ingreso en kardex/piso
+  // quedaba huérfano (semáforo fantasma, misma clase del incidente 10-29).
+  // El guard de envíos solo existía en el editor: aquí se consulta la
+  // columna transito ANTES del delete y se aborta con mensaje accionable.
+  const { data: filasGuard, error: errGuard } = await dataClient
+    .from('recepcion_registros')
+    .select('transito')
+    .eq('id', id)
+    .limit(1)
+  if (errGuard) throw errGuard
+  if (enviosDeTransito((filasGuard ?? [])[0]?.transito) > 0) {
+    throw errorControlado(
+      ERR_ELIMINAR_BLOQUEADO,
+      'Esta fila ya fue TRANSFERIDA por Tránsito: eliminarla dejaría stock huérfano en kardex/piso. ' +
+        'Primero revierte el envío en Tránsito (o pide la reversa a un supervisor) y vuelve a intentar el borrado.'
+    )
+  }
   // HONESTIDAD (bug T173-00004281): la BD puede FILTRAR el delete en
   // silencio (RLS por rol: HTTP 200 con 0 filas borradas, sin error) — un
   // éxito falso aquí dejaba la fila viva «borrada» ante la app.
@@ -725,8 +748,30 @@ export async function cambiarEstadoGuia(
  * M-2: con `guiaId` el delete va por identidad EXACTA.
  */
 export async function eliminarGuia(ref: RefDocumentoRecepcion): Promise<void> {
-  let q = dataClient.from('recepcion_registros').delete()
   const guiaId = (ref.guiaId ?? '').trim()
+  // GUARD C1 (auditoría 2026-11-19): borrar una guía con filas YA
+  // TRANSFERIDAS dejaba stock huérfano en kardex/piso (semáforo fantasma).
+  // Se consulta la columna transito de TODAS sus filas ANTES del delete:
+  // si alguna tiene envíos, el borrado se aborta con el camino de salida
+  // (revertir en Tránsito / reversa con supervisor).
+  let qGuard = dataClient.from('recepcion_registros').select('transito')
+  if (guiaId) {
+    qGuard = qGuard.eq('guia_id', guiaId)
+  } else {
+    for (const [col, val] of condicionesGuia(ref)) qGuard = qGuard.eq(col, val)
+  }
+  const { data: filasGuard, error: errGuard } = await qGuard
+  if (errGuard) throw errGuard
+  const conEnvios = (filasGuard ?? []).filter((f) => enviosDeTransito(f.transito) > 0).length
+  if (conEnvios > 0) {
+    throw errorControlado(
+      ERR_ELIMINAR_BLOQUEADO,
+      `Esta guía tiene ${conEnvios} fila(s) ya TRANSFERIDAS por Tránsito: eliminarla dejaría stock ` +
+        'huérfano en kardex/piso. Primero revierte los envíos en Tránsito (o pide la reversa a un ' +
+        'supervisor) y vuelve a intentar el borrado.'
+    )
+  }
+  let q = dataClient.from('recepcion_registros').delete()
   if (guiaId) {
     q = q.eq('guia_id', guiaId)
   } else {

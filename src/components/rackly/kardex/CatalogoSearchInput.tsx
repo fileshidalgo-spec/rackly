@@ -3,10 +3,10 @@
 import { useState, useEffect, useRef } from 'react'
 import {
   fetchCatalogo,
-  findCatalogoByCodigo,
   isCatalogoLoaded,
   type CatalogoItem,
 } from '@/lib/rackly/catalogo'
+import { coincideBusqueda } from '@/lib/rackly/busqueda'
 import { Input } from '@/components/ui/input'
 
 export function CatalogoSearchInput({
@@ -46,21 +46,14 @@ export function CatalogoSearchInput({
         await fetchCatalogo().catch(() => {})
       }
       if (cancelled) return
-      const q = query.trim().toUpperCase()
-      const all = findCatalogoByCodigo(q)
-      if (all) {
-        setResults([all])
-      } else {
-        const { getCachedCatalogo } = await import('@/lib/rackly/catalogo')
-        const cached = getCachedCatalogo()
-        const tokens = q.split(/\s+/).filter(Boolean)
-        const filtered = cached.filter(
-          (item) =>
-            item.descripcion.toUpperCase().includes(q) ||
-            tokens.every((t) => item.descripcion.toUpperCase().includes(t))
-        )
-        setResults(filtered.slice(0, 8))
-      }
+      // Búsqueda multi-palabra unificada (auditoría 2026-11-23): mismo helper
+      // que searchCatalogo — palabras en cualquier orden, no contiguas.
+      const { getCachedCatalogo } = await import('@/lib/rackly/catalogo')
+      const cached = getCachedCatalogo()
+      const filtered = cached.filter((item) =>
+        coincideBusqueda([item.descripcion, item.codigo], query)
+      )
+      setResults(filtered.slice(0, 8))
       setIdx(-1)
       setShow(true)
     }

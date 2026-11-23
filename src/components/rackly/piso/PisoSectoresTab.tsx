@@ -27,6 +27,7 @@ import {
 } from '@/lib/piso/api'
 import { resolverPosicionTarget, firmaTarget, type PisoTargetPosicion } from '@/lib/piso/navegacion'
 import { calcularTurno } from '@/lib/rackly/turno'
+import { coincideBusqueda } from '@/lib/rackly/busqueda'
 import { hoyISO } from '@/lib/rackly/formato'
 import { puede } from '@/lib/rackly/permisos'
 import { dataClient } from '@/lib/supabase/client'
@@ -679,11 +680,11 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
   // Filtrar catalogo para autocomplete
   function getFilteredCatalogo(prefix: 'ing' | 'dev', idx: number) {
     const rows = prefix === 'ing' ? ingRows : devRows
-    const q = rows[idx]?.codigo.trim().toLowerCase() || ''
+    const q = rows[idx]?.codigo.trim() || ''
     if (!q) return bloquesCatalogo.slice(0, 50)
-    return bloquesCatalogo.filter((b) =>
-      b.codigo.toLowerCase().includes(q) || b.descripcion.toLowerCase().includes(q)
-    )
+    // Búsqueda multi-palabra unificada (auditoría 2026-11-23): «BIG COLA»
+    // coincide aunque las palabras no estén contiguas en la descripción.
+    return bloquesCatalogo.filter((b) => coincideBusqueda([b.codigo, b.descripcion], q))
   }
 
   // Agrupar posiciones por columna -> subcolumna
@@ -879,11 +880,9 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
   }
 
   function getFilteredIncCatalogo() {
-    const q = incCodigo.trim().toLowerCase()
+    const q = incCodigo.trim()
     if (!q) return bloquesCatalogo.slice(0, 50)
-    return bloquesCatalogo.filter((b) =>
-      b.codigo.toLowerCase().includes(q) || b.descripcion.toLowerCase().includes(q)
-    )
+    return bloquesCatalogo.filter((b) => coincideBusqueda([b.codigo, b.descripcion], q))
   }
 
   async function doIngresoINC() {

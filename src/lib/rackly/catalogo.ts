@@ -5,6 +5,11 @@ import { aNumero } from '@/lib/rackly/formato'
 import { toast } from 'sonner'
 import { exigirBorradas } from '@/lib/rackly/eliminacion-honesta'
 import { ERR_ELIMINAR_BLOQUEADO, errorControlado } from '@/lib/rackly/errores'
+// Búsqueda multi-palabra unificada (auditoría 2026-11-23): antes la consulta
+// se limpiaba con normalizarClave (que ELIMINA espacios) y se buscaba como UNA
+// subcadena en la descripción → «LAMINA DECORADA» jamás coincidía (el usuario
+// solo encontraba resultados con la primera palabra).
+import { coincideBusqueda } from '@/lib/rackly/busqueda'
 
 export type CatalogoItem = {
   codigo: string
@@ -138,7 +143,6 @@ export function searchCatalogo(query: string, limit = 10): CatalogoItem[] {
 
   for (const item of _cache) {
     const codeNorm = normalizarClave(item.codigo)
-    const descNorm = item.descripcion.trim().toUpperCase()
 
     if (codeNorm === q) {
       exactCode.push(item)
@@ -146,7 +150,11 @@ export function searchCatalogo(query: string, limit = 10): CatalogoItem[] {
       prefixCode.push(item)
     } else if (codeNorm.includes(q)) {
       partialCode.push(item)
-    } else if (descNorm.includes(q)) {
+    } else if (coincideBusqueda([item.descripcion, item.codigo], query)) {
+      // Búsqueda por descripción AND por palabras: «LAMINA DECORADA»,
+      // «CIELO DECORADA» o «DECORADA 57260» (palabra + código) encuentran el
+      // artículo sin importar el orden ni la contigüidad. Una palabra sola
+      // mantiene el comportamiento histórico (includes sobre el texto).
       byDescription.push(item)
     }
   }

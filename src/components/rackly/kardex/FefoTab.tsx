@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { fetchMovimientos, type Movimiento } from '@/lib/rackly/kardex'
 import { agruparPoolsLote, remanentesDePool, proveedoresDePool, textoLoteFisico } from '@/lib/rackly/lotes'
 import { useMovimientosRealtime, reintentarMovimientos, type EstadoMovs } from '@/hooks/useMovimientosRealtime'
+import { coincideBusqueda } from '@/lib/rackly/busqueda'
 import { EstadoCargaMovs } from './EstadoCargaMovs'
 import { loadTabState, saveTabState } from '@/lib/rackly/tab-state'
 import { hoyISO } from '@/lib/rackly/formato'
@@ -204,8 +205,9 @@ export function FefoTab({ onGotoUbicacion }: { onGotoUbicacion?: (bloque: string
   const filtered = useMemo(() => {
     let data = fefoData
     if (search.trim()) {
-      const q = search.trim().toUpperCase()
-      data = data.filter((i) => i.codigo.toUpperCase().includes(q) || i.descripcion.toUpperCase().includes(q))
+      // Búsqueda multi-palabra unificada (auditoría 2026-11-23): «AGUA CIELO»
+      // o «CIELO 1000» coinciden sin exigir contigüidad ni orden.
+      data = data.filter((i) => coincideBusqueda([i.codigo, i.descripcion], search))
     }
     // Los lotes SIN fecha no se comparan bien contra rangos ('' >= fecha es false):
     // se incluyen/excluyen según su chip propio, no por comparación de string.

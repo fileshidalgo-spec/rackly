@@ -18,6 +18,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { stockPisoGlobal, type StockPisoItem } from '@/lib/piso/api'
 import { targetDesdeStockItem, type PisoTargetPosicion } from '@/lib/piso/navegacion'
 import { loadTabState, saveTabState } from '@/lib/rackly/tab-state'
+import { coincideBusqueda } from '@/lib/rackly/busqueda'
 import { hoyISO } from '@/lib/rackly/formato'
 import { usePisoRealtime } from '@/hooks/usePisoRealtime'
 import { Input } from '@/components/ui/input'
@@ -202,12 +203,11 @@ export function FefoPisoTab({ onGotoPosicion }: { onGotoPosicion?: (target: Piso
 
   const filtered = useMemo(() => {
     let data = items
-    const q = search.trim().toUpperCase()
-    if (q) {
+    if (search.trim()) {
+      // Búsqueda multi-palabra unificada (auditoría 2026-11-23): igual que el
+      // FEFO de Racks — palabras en cualquier orden, código o descripción.
       data = data.filter((i) =>
-        i.bloque_codigo.toUpperCase().includes(q) ||
-        i.bloque_descripcion.toUpperCase().includes(q) ||
-        (i.codigo_inc && i.codigo_inc.toUpperCase().includes(q)))
+        coincideBusqueda([i.bloque_codigo, i.bloque_descripcion, i.codigo_inc ?? ''], search))
     }
     if (sector) data = data.filter((i) => i.sector_nombre === sector)
     // ORDEN FEFO REAL: vencidos primero → ≤15 → ≤30 → vigente; sin fecha al final.

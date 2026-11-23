@@ -28,6 +28,7 @@
 
 import type { RalRegistro } from '@/lib/rackly/ral'
 import type { RqAtencion } from '@/lib/rackly/rq-atencion'
+import { coincideBusqueda } from '@/lib/rackly/busqueda'
 
 /** Fila de la lista unificada: unión discriminada RQ | RAL. */
 export type FilaUnificada =
@@ -73,7 +74,7 @@ export function coincideFiltroRal(r: RalRegistro, f: FiltrosUnificados): boolean
   if (f.fecha && r.fecha !== f.fecha) return false
 
   const q = f.busqueda.trim().toLowerCase()
-  if (q && !textoBusquedaRal(r).includes(q)) return false
+  if (q && !coincideBusqueda(textoBusquedaRal(r), f.busqueda)) return false
 
   return true
 }

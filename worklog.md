@@ -1499,3 +1499,21 @@ Stage Summary:
 - Una sola convención de búsqueda para todo el app (8 sitios unificados; el word-AND duplicado de Catálogo era la prueba de que el fix ya se había aplicado a medias)
 - Comportamiento de 1 palabra y prioridad de códigos intactos — 61/61 suites verdes
 - Pendiente (fuera de alcance 9/10): Repuestos/Tránsito tiene el mismo patrón de frase contigua — unificarlo con el helper en la siguiente iteración si se desea
+
+---
+Task ID: fix-alerta-on-conflict-recepcion-20261123
+Agent: Main Agent
+Task: «en recepción, almacén insumos sale esa alerta» (captura: toast «No se pudo registrar — there is no unique or exclusion constraint matching the ON CONFLICT specification» al Registrar artículos con paletas)
+
+Work Log:
+- 1.2 (error): reproducido el SQL exacto que genera PostgREST — EXPLAIN INSERT … ON CONFLICT (uuid_sync) DO NOTHING → 42P10 idéntico al toast.
+- 2 (causa): recepcion_uuid_sync_uidx es un índice único PARCIAL (WHERE uuid_sync IS NOT NULL, 20261016_hardening_drift.sql). El upsert C2 del 19-11 (modulos.ts:525, onConflict:'uuid_sync') no puede inferirlo porque PostgREST no puede expresar el predicado WHERE → 42P10 en CADA registro por el editor de filas desde el 19-11. La suite no lo detectó: los tests usan stub de dataClient (no SQL real).
+- 3 (repetición): auditoría de TODOS los upserts del cliente (grep onConflict): catalogo.codigo=PK ✓, auth.id=PK ✓, rep_activos_fijos=índice completo ✓, rep_articulos.codigo=constraint único completo ✓, RPCs sin ON CONFLICT pelado ✓. Único caso roto: recepcion_registros.
+- 4/5 (fix sin conflictos): DROP INDEX + CREATE UNIQUE INDEX con el MISMO nombre ahora COMPLETO (0 duplicados previos verificados; NULLs siguen siendo distintos — semántica idéntica). Los índices parciales de movimientos/piso_movimientos intactos (escrituras vía RPC). Sin cambios de código ni redeploy.
+- Verificación: EXPLAIN planifica ✓ · índice completo en pg_indexes ✓ · suites de recepción stub sin cambios de código.
+- 8 (accesos): GitHub (push) · Supabase (DDL aplicado y verificado).
+
+Stage Summary:
+- Recepción registra de nuevo: el usuario puede «Registrar N artículo(s)» sin la alerta
+- Migración documentada: 20261123_recepcion_uuid_sync_uidx_completa.sql
+- Lección registrada: upserts del cliente requieren índices únicos COMPLETOS (los parciales solo sirven a SQL con predicado)

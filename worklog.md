@@ -1552,3 +1552,18 @@ Work Log:
 
 Stage Summary:
 - ETIQUETAS: ingreso/devolución en Racks y Pisos exige proveedor (Resistplast/Fibraprint/Otros) y el stock lo identifica en Racks (Prov), PisoStockTab, panel cruzado y recepción
+
+---
+Task ID: auditoria-qr-bd-post-proveedor-20261126
+Agent: Main Agent
+Task: Auditoría post-mejora (1.1): QR ingreso/devolución en Racks + salud de BD/módulos (Racks-Pisos)
+
+Work Log:
+- QR Racks (OcupacionTab, flujo 2026-10-30): rótulos de Recepción escaneados → prefill del ingreso. BUG HALLADO (1.2/2): el prefill whitlisteaba SOLO PROVEEDORES_FILM → un rótulo con Resistplast/Fibraprint/Otros se descartaba aunque el rótulo lo trajera. CORREGIDO (4): whitelist = proveedoresDe(descripcion). Paso 3: el patrón no se repetía en otra pestaña (Recepción/MovimientoForm ya usan proveedoresDe).
+- BD: RLS activa en TODAS las tablas (0 excepciones); índices correctos (movimientos: uuid_sync unique + codigo + ubicacion; piso_detalles: movimiento/nivel/bloque/fecha).
+- Duplicados: 156 uuid_sync repetidos en piso_movimientos analizados = 100% pares salida+ingreso del TRASLADO por diseño (0 anomalías, ops consecutivas, misma cantidad). No son corrupción. Hardening: índice único parcial (uuid_sync, tipo) — re-intento real del mismo movimiento choca en BD en vez de duplicar stock (Racks ya tenía su índice único).
+- Humo e2e con rollback: insert cabecera+detalle con proveedor 'Resistplast' → persiste y lee ✓ → DELETE total, 0 residuo.
+- Verificación: tsc 0 · eslint 0 · 63/63 suites (suite proveedor ampliada a 33 checks: prefill QR, validación, passthrough, índice).
+
+Stage Summary:
+- QR de Racks ya auto-llena el proveedor de etiquetas desde el rótulo; BD endurecida contra duplicados reales; auditoría completa sin más hallazgos

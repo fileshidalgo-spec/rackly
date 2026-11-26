@@ -43,7 +43,7 @@ import { BLOQUES, PISOS, torresDeBloque, posicionesDeBloque, totalCeldas } from 
 import { supabase, dataClient } from '@/lib/supabase/client'
 import { calcularTurno } from '@/lib/rackly/turno'
 import { useAuth } from '@/hooks/useAuth'
-import { requiereProveedor, extractError, isInsufficientStockError, isExpired, isExpiringSoon, impactoStock } from '@/lib/utils'
+import { requiereProveedor, proveedoresDe, extractError, isInsufficientStockError, isExpired, isExpiringSoon, impactoStock } from '@/lib/utils'
 import { PROVEEDORES_FILM } from '@/lib/rackly/constants'
 import { CatalogoSearchInput } from './CatalogoSearchInput'
 import {
@@ -642,10 +642,13 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
       setIngLote(pf.lote); setIngSinLote(pf.sinLote)
       setIngFVenc(pf.fVenc); setIngSinFecha(pf.sinFecha)
       // Proveedor: solo si la descripción lo exige y el proveedor del rótulo
-      // es una opción válida del catálogo de film (si no, que lo elija).
+      // es una opción válida de SU lista (etiquetas → Resistplast/Fibraprint/
+      // Otros; film → PROVEEDORES_FILM — proveedoresDe, auditoría 2026-11-26:
+      // antes whitlisteaba solo film y descartaba el proveedor de etiquetas
+      // que Recepción ya imprime en el rótulo).
       if (requiereProveedor(pf.descripcion)) {
         const prov = rotulo.proveedor.trim()
-        setIngProveedor(PROVEEDORES_FILM.includes(prov as (typeof PROVEEDORES_FILM)[number]) ? prov : '')
+        setIngProveedor((proveedoresDe(pf.descripcion) as readonly string[]).includes(prov) ? prov : '')
       } else {
         setIngProveedor('')
       }

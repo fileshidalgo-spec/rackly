@@ -69,10 +69,21 @@ const mf = leer('src/components/rackly/kardex/MovimientoForm.tsx')
 check('Racks: Select usa proveedoresDe(descripcion)', mf.includes('proveedoresDe(descripcion).map'))
 check('Racks: ya muestra el proveedor en el stock (Prov:)', mf.includes('Prov: {s.proveedor}'))
 
+// ── 3b) Racks·QR (OcupacionTab): el prefill del rótulo acepta las listas nuevas ──
+const occ = leer('src/components/rackly/kardex/OcupacionTab.tsx')
+check('QR Racks: prefill usa proveedoresDe (acepta Resistplast/Fibraprint/Otros del rótulo)', occ.includes('(proveedoresDe(pf.descripcion) as readonly string[]).includes(prov)'))
+check('QR Racks: el ingreso registrado viaja con proveedor', occ.includes('proveedor: showProveedor ? ingProveedor : undefined'))
+check('QR Racks: validación bloquea sin proveedor', occ.includes("if (showProveedor && !ingProveedor)"))
+check('QR Racks: el select se muestra según la regla única (requiereProveedor)', occ.includes('const showProveedor = ingDescripcion ? requiereProveedor(ingDescripcion) : false'))
+
 // ── 4) Sin conflictos: recepción usa la lista según material ──────────────
 const rie = leer('src/components/rackly/recepcion/RecepcionItemsEditor.tsx')
 check('Recepción: opciones de proveedor según material (proveedoresDe)', rie.includes('proveedoresDe(descripcion)'))
 check('Recepción: valor legacy conservado como opción', rie.includes('lista.includes(valor) ? lista : [valor, ...lista]'))
+
+// ── 5) Hardening BD: idempotencia piso por (uuid_sync, tipo) ──────────────
+const uidx = leer('supabase/migrations/20261126_piso_uuid_sync_tipo_uidx.sql')
+check('Pisos: índice único parcial (uuid_sync, tipo) — traslados comparten uuid por diseño', /CREATE UNIQUE INDEX IF NOT EXISTS idx_piso_movimientos_uuid_sync_tipo_uidx\s+ON (public\.)?piso_movimientos \(uuid_sync, tipo\)\s+WHERE uuid_sync IS NOT NULL;/.test(uidx))
 
 console.log(`\n═══ RESULTADO: ${ok} checks OK ═══`)
 if (process.exitCode) { console.error('═══ SUITE FALLIDA ═══'); process.exit(1) }

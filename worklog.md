@@ -1517,3 +1517,20 @@ Stage Summary:
 - Recepción registra de nuevo: el usuario puede «Registrar N artículo(s)» sin la alerta
 - Migración documentada: 20261123_recepcion_uuid_sync_uidx_completa.sql
 - Lección registrada: upserts del cliente requieren índices únicos COMPLETOS (los parciales solo sirven a SQL con predicado)
+
+---
+Task ID: sectores-visibles-piso-20261123
+Agent: Main Agent
+Task: 1.1 «Que aparezca los sectores cuando hay un artículo en piso» (captura: panel Stock en Piso 55943, ubicaciones B-Pos 1/A-Pos 1 sin sector) · módulo RACKS Y PISO
+
+Work Log:
+- 1.2 (error): el sector SÍ se consultaba (stockPisoPorCodigos setea sector_nombre) y SÍ se renderizaba en CrossModuleStock.tsx:238 — pero con clase `hidden sm:inline`, que lo oculta en pantallas < 640px (móviles), el dispositivo principal del usuario.
+- 2 (causa): ocultamiento responsive, no falta de datos. La cadena piso_posiciones→subcolumnas→columnas→sectores funciona (verificada en piso/api.ts).
+- 3 (repetición): auditados TODOS los render de sector_nombre — PisoStockTab y FefoPisoTab ya lo muestran como Badge siempre visible; CrossModuleStock era el único punto oculto. Nada que repetir en otros módulos.
+- 4/5 (procedimiento): fix de 1 línea — Badge visible siempre (patrón idéntico al de PisoStockTab/FefoPisoTab), variantes claro/oscuro, max-w+truncate para nombres largos, tooltip con el nombre completo. Sin cambios de datos ni de BD → cero conflicto con otros módulos.
+- 6/7: suite nueva scripts/test_cruce_sector_visible.js (12 checks: delegación única del core, Badge sin hidden en ambas variantes, sin regresión en PisoStockTab/FefoPisoTab/deep-link).
+- Verificación: tsc 0 · eslint 0 · 62/62 suites OK.
+- 8 (accesos): GitHub (push) + Cloudflare Pages (deploy CI) + Supabase (verificado sano, sin cambios de esquema).
+
+Stage Summary:
+- Usuario ve el SECTOR junto a cada ubicación en «Stock en Piso» desde el celular y del PC

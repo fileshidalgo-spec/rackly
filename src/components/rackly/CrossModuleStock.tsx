@@ -235,7 +235,20 @@ export function CrossModuleStock({ origen, codigos, onGotoPiso, onGotoRacks, var
                       ) : (
                         <span className={`inline-flex items-center gap-1 text-[11px] font-mono ${textoSuave}`}><MapPin className="h-3 w-3" />{r.ubicacion}</span>
                       )}
-                      {r.sector_nombre && <span className={`text-[10px] hidden sm:inline truncate ${textoSuave}`}>{r.sector_nombre}</span>}
+                      {/* FIX 2026-11-23 (1.1): el sector SIEMPRE visible — antes
+                          llevaba `hidden sm:inline` y desaparecía en móviles
+                          (< 640px), justo el dispositivo principal (captura:
+                          «B-Pos 1» sin sector). Mismo patrón Badge que
+                          PisoStockTab/FefoPisoTab; truncate por nombres largos. */}
+                      {r.sector_nombre && (
+                        <Badge
+                          variant="outline"
+                          className={`text-[9px] px-1 py-0 max-w-[10rem] truncate overflow-hidden whitespace-nowrap ${oscuro ? 'border-slate-600 text-slate-500' : 'border-muted-foreground/30 text-muted-foreground'}`}
+                          title={`Sector: ${r.sector_nombre}`}
+                        >
+                          {r.sector_nombre}
+                        </Badge>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {r.codigo_inc && (

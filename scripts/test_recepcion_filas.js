@@ -495,8 +495,10 @@ console.log('\n[11] proveedor del artículo y de la paleta (empresa de origen se
     faltanProveedor([{ ...base, descripcion: 'PURE DE DURAZNO' }]).length === 0
   )
   check(
-    'faltanProveedor: ETIQUETA…LAMINA NO exige (regla de Racks)',
-    faltanProveedor([{ ...base, descripcion: 'ETIQUETA LAMINA 500' }]).length === 0
+    // 1.1 (2026-11-26): ETIQUETA* ahora SÍ exige proveedor (antes quedaba
+    // excluida) — el usuario pidió identificar el proveedor de etiquetas.
+    'faltanProveedor: ETIQUETA…LAMINA SÍ exige (1.1 2026-11-26)',
+    faltanProveedor([{ ...base, descripcion: 'ETIQUETA LAMINA 500' }]).length === 1
   )
 
   // agruparGuias lleva la empresa de origen al encabezado de la guía.

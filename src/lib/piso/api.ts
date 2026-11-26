@@ -49,6 +49,7 @@ function buildDetRows(
   const rows = detalles.map((d) => {
     const lote = loteLimpio(d.lote)
     if (lote) tieneLote = true
+    const prov = (d.proveedor ?? '').trim()
     return {
       movimiento_id: movimientoId,
       nivel_id: d.nivel_id,
@@ -56,6 +57,7 @@ function buildDetRows(
       cantidad: d.cantidad,
       ...(d.fecha_vencimiento ? { fecha_vencimiento: d.fecha_vencimiento } : {}),
       ...(lote ? { lote } : {}),
+      ...(prov ? { proveedor: prov } : {}),
     }
   })
   return { rows, tieneLote }
@@ -246,6 +248,10 @@ export type DetalleInput = {
   /** Código de lote FÍSICO digitado (ej: AP-304501210021). Informativo: no afecta
    *  stock ni FEFO. Se persiste en piso_movimiento_detalles.lote (NULL si vacío). */
   lote?: string | null
+  /** Proveedor (1.1 2026-11-26): ETIQUETA* → Resistplast/Fibraprint/Otros;
+   *  film → lista de Racks. Persiste en piso_movimiento_detalles.proveedor y
+   *  se identifica en la búsqueda de stock. */
+  proveedor?: string | null
 }
 
 // ---- Sector CRUD ----
@@ -1426,6 +1432,7 @@ function detallesParaRpc(detalles: DetalleInput[]): Record<string, unknown>[] {
     cantidad: d.cantidad,
     fecha_vencimiento: d.fecha_vencimiento || null,
     lote: loteLimpio(d.lote) || null,
+    proveedor: (d.proveedor ?? '').trim() || null,
   }))
 }
 
@@ -1856,6 +1863,8 @@ export type StockPisoItem = {
   bloque_unidad: string
   ubicacion: string
   sector_nombre: string
+  /** Proveedor del ingreso/devolución que dejó este lote (1.1 2026-11-26). */
+  proveedor?: string
   cantidad: number
   fecha_vencimiento: string
   codigo_inc?: string
@@ -2207,6 +2216,7 @@ export async function stockPisoPorCodigos(codigos: string[]): Promise<StockPisoI
           nivel_id,
           cantidad,
           fecha_vencimiento,
+          proveedor,
           piso_movimientos(tipo, codigo_inc, fecha),
           piso_niveles!inner(
             posicion_id,
@@ -2244,6 +2254,7 @@ export async function stockPisoPorCodigos(codigos: string[]): Promise<StockPisoI
       nivel_id: string
       cantidad: unknown
       fecha_vencimiento?: string | null
+      proveedor?: string | null
       piso_movimientos: { tipo: string; codigo_inc: string | null; fecha?: string | null } | null | { tipo: string; codigo_inc: string | null; fecha?: string | null }[]
       piso_niveles: PisoNivelLoc
     }
@@ -2271,6 +2282,7 @@ export async function stockPisoPorCodigos(codigos: string[]): Promise<StockPisoI
       fecha_vencimiento: string
       codigo_inc: string
       fechaMov: string
+      proveedor: string
       loc: PisoNivelLoc
     }[]>()
 
@@ -2290,6 +2302,7 @@ export async function stockPisoPorCodigos(codigos: string[]): Promise<StockPisoI
         fecha_vencimiento: fv,
         codigo_inc: getCodigoInc(d.piso_movimientos),
         fechaMov: getFechaMov(d.piso_movimientos),
+        proveedor: (d.proveedor ?? '').trim(),
         loc: d.piso_niveles,
       })
       groups.set(key, arr)
@@ -2312,6 +2325,13 @@ export async function stockPisoPorCodigos(codigos: string[]): Promise<StockPisoI
         if (!PISO_TIPOS_INGRESO.has(d.tipo) || !d.codigo_inc) continue
         if (!incPorFecha.has(d.fecha_vencimiento)) incPorFecha.set(d.fecha_vencimiento, d.codigo_inc)
       }
+      // 1.1 2026-11-26: proveedor por lote remanente — el del primer ingreso
+      // (temporal) de esa fecha; salidas no lo alteran (solo resta cantidad).
+      const provPorFecha = new Map<string, string>()
+      for (const d of rows) {
+        if (!PISO_TIPOS_INGRESO.has(d.tipo) || !d.proveedor) continue
+        if (!provPorFecha.has(d.fecha_vencimiento)) provPorFecha.set(d.fecha_vencimiento, d.proveedor)
+      }
       const bloqueId = entries[0].bloque_id
       const info = bloqueInfoMap.get(bloqueId)
       if (!info) continue
@@ -2326,6 +2346,7 @@ export async function stockPisoPorCodigos(codigos: string[]): Promise<StockPisoI
           cantidad: lot.qty,
           fecha_vencimiento: lot.fecha,
           codigo_inc: incPorFecha.get(lot.fecha) || undefined,
+          proveedor: provPorFecha.get(lot.fecha) || undefined,
           // IDs de navegación para el deep-link clickeable hacia Sectores
           sector_id: locRow?.piso_posiciones?.piso_subcolumnas?.piso_columnas?.sector_id,
           posicion_id: locRow?.posicion_id,

@@ -45,7 +45,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from 'sonner'
-import { extractError } from '@/lib/utils'
+import { extractError, proveedoresDe, requiereProveedor } from '@/lib/utils'
 import { puedeEditarLotePerfil, construirOpcionesLote, calcularAjusteCantidad } from '@/lib/rackly/lote'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
 import { leerContextoSalidaRq, detectarRqParaSalida, type ContextoSalidaRq, type RqSalidaDetectada } from '@/lib/rackly/rq-contexto-salida'
@@ -89,9 +89,11 @@ type RowEntry = {
   lote: string
   /** Opción explícita "Sin lote": deshabilita el campo y garantiza que NO viaja lote. */
   sin_lote: boolean
+  /** Proveedor (1.1): obligatorio para etiquetas y film según proveedoresDe(). */
+  proveedor: string
 }
 
-const EMPTY_ROW: RowEntry = { bloque_id: '', codigo: '', descripcion: '', unidad: '', cantidad: '', fecha_vencimiento: '', sin_vencimiento: false, lote: '', sin_lote: false }
+const EMPTY_ROW: RowEntry = { bloque_id: '', codigo: '', descripcion: '', unidad: '', cantidad: '', fecha_vencimiento: '', sin_vencimiento: false, lote: '', sin_lote: false, proveedor: '' }
 
 // ═══════════════════════════════════════════════
 //  ANIMATED COUNTER HOOK
@@ -1228,6 +1230,12 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
     return resolved
   }
 
+  function updateIngresoProveedor(i: number, value: string) {
+    setIngRows(prev => { const u = [...prev]; u[i] = { ...u[i], proveedor: value }; return u })
+  }
+  function updateDevProveedor(i: number, value: string) {
+    setDevRows(prev => { const u = [...prev]; u[i] = { ...u[i], proveedor: value }; return u })
+  }
   function addIngresoRow() { setIngRows(prev => [...prev, { ...EMPTY_ROW }]) }
   function removeIngresoRow(i: number) { setIngRows(prev => prev.filter((_, idx) => idx !== i)) }
   function updateIngresoCantidad(i: number, value: string) {
@@ -1298,6 +1306,8 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
     if (validRows.length === 0) { toast.error('Agrega al menos un articulo con codigo y cantidad'); return }
     for (const r of validRows) {
       if (parseFloat(r.cantidad) <= 0 || isNaN(parseFloat(r.cantidad))) { toast.error('Cantidad invalida'); return }
+      // 1.1 2026-11-26: ETIQUETA* (y film) exigen proveedor — identifica el stock
+      if (requiereProveedor(r.descripcion) && !r.proveedor.trim()) { toast.error(`Selecciona proveedor para ${r.codigo || 'el artículo'}`); return }
     }
     setBusy(true)
     let persistido = false // marca si el registro YA se guardó en BD (para no inducir reintentos duplicados)
@@ -1322,6 +1332,7 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
         fecha_vencimiento: r.sin_vencimiento ? '' : r.fecha_vencimiento,
         // Lote físico digitado; si se marcó "Sin lote" (o va vacío) NO viaja lote.
         lote: r.sin_lote ? undefined : (r.lote.trim() || undefined),
+        proveedor: r.proveedor.trim() || undefined,
       }))
       await registrarIngresoPosicion(calcularTurno(), perfil.id, perfil.nombre ?? '', perfil.correo ?? '', detalles)
       persistido = true
@@ -1630,6 +1641,8 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
     if (validRows.length === 0) { toast.error('Agrega al menos un articulo con codigo y cantidad'); return }
     for (const r of validRows) {
       if (parseFloat(r.cantidad) <= 0 || isNaN(parseFloat(r.cantidad))) { toast.error('Cantidad invalida'); return }
+      // 1.1 2026-11-26: ETIQUETA* (y film) exigen proveedor — identifica el stock
+      if (requiereProveedor(r.descripcion) && !r.proveedor.trim()) { toast.error(`Selecciona proveedor para ${r.codigo || 'el artículo'}`); return }
     }
     setBusy(true)
     let persistido = false
@@ -1652,6 +1665,7 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
         fecha_vencimiento: r.sin_vencimiento ? '' : r.fecha_vencimiento,
         // Lote físico digitado; si se marcó "Sin lote" (o va vacío) NO viaja lote.
         lote: r.sin_lote ? undefined : (r.lote.trim() || undefined),
+        proveedor: r.proveedor.trim() || undefined,
       }))
       await registrarDevolucionPosicion(calcularTurno(), perfil.id, perfil.nombre ?? '', perfil.correo ?? '', detalles)
       persistido = true
@@ -2960,6 +2974,21 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
                         <p className="text-[9px] text-slate-500 italic">{row.sin_lote ? 'Se registrará SIN lote' : 'Vacío o casilla marcada = SIN lote'}</p>
                       </div>
 
+                      {/* Proveedor (1.1 2026-11-26): obligatorio para ETIQUETA* — Resistplast/Fibraprint/Otros; film conserva su lista. Identifica el stock en búsquedas. */}
+                      {requiereProveedor(row.descripcion) && (
+                        <div className="space-y-1">
+                          <Label className="text-[10px] text-violet-400 font-semibold">Proveedor <span className="text-red-400">*</span></Label>
+                          <select value={row.proveedor} onChange={(e) => updateIngresoProveedor(i, e.target.value)} disabled={!row.descripcion}
+                            className="w-full h-10 rounded-xl border border-violet-500/30 text-xs bg-slate-900/80 text-white px-3 focus:outline-none focus:ring-2 focus:ring-violet-500/40 transition-all duration-300">
+                            <option value="">Selecciona proveedor</option>
+                            {proveedoresDe(row.descripcion).map((p) => (
+                              <option key={p} value={p}>{p}</option>
+                            ))}
+                          </select>
+                          <p className="text-[9px] text-slate-500 italic">Queda identificado en la búsqueda de stock</p>
+                        </div>
+                      )}
+
                       {ingRows.length > 1 && (
                         <div className="flex justify-end">
                           <button onClick={() => removeIngresoRow(i)} className="p-1.5 rounded-lg hover:bg-red-900/30 text-slate-600 hover:text-red-400 transition-all duration-300"><Trash2 className="h-3.5 w-3.5" /></button>
@@ -3421,7 +3450,21 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
                         <p className="text-[9px] text-slate-500 italic">{row.sin_lote ? 'Se registrará SIN lote' : 'Vacío o casilla marcada = SIN lote'}</p>
                       </div>
 
-                      {devRows.length > 1 && (
+                                            {/* Proveedor (1.1 2026-11-26): obligatorio para ETIQUETA* — Resistplast/Fibraprint/Otros; film conserva su lista. Identifica el stock en búsquedas. */}
+                      {requiereProveedor(row.descripcion) && (
+                        <div className="space-y-1">
+                          <Label className="text-[10px] text-violet-400 font-semibold">Proveedor <span className="text-red-400">*</span></Label>
+                          <select value={row.proveedor} onChange={(e) => updateDevProveedor(i, e.target.value)} disabled={!row.descripcion}
+                            className="w-full h-10 rounded-xl border border-violet-500/30 text-xs bg-slate-900/80 text-white px-3 focus:outline-none focus:ring-2 focus:ring-violet-500/40 transition-all duration-300">
+                            <option value="">Selecciona proveedor</option>
+                            {proveedoresDe(row.descripcion).map((p) => (
+                              <option key={p} value={p}>{p}</option>
+                            ))}
+                          </select>
+                          <p className="text-[9px] text-slate-500 italic">Queda identificado en la búsqueda de stock</p>
+                        </div>
+                      )}
+{devRows.length > 1 && (
                         <div className="flex justify-end">
                           <button onClick={() => removeDevRow(i)} className="p-1.5 rounded-lg hover:bg-red-900/30 text-slate-600 hover:text-red-400 transition-all duration-300"><Trash2 className="h-3.5 w-3.5" /></button>
                         </div>

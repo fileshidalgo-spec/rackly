@@ -56,7 +56,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { requiereProveedor } from '@/lib/utils'
+import { proveedoresDe, requiereProveedor } from '@/lib/utils'
 import { PROVEEDORES_FILM } from '@/lib/rackly/constants'
 import {
   Plus,
@@ -153,12 +153,14 @@ const PALETAS_INICIALES = 3
  * columna) — así re-guardar una guía antigua NO obliga a re-elegir lo que ya
  * estaba registrado.
  */
-function opcionesProveedor(actual: string): string[] {
+function opcionesProveedor(actual: string, descripcion: string): string[] {
   const valor = actual.trim()
-  if (!valor) return [...PROVEEDORES_FILM]
-  return (PROVEEDORES_FILM as readonly string[]).includes(valor)
-    ? [...PROVEEDORES_FILM]
-    : [valor, ...PROVEEDORES_FILM]
+  // 1.1 (2026-11-26): lista según material — ETIQUETA* → Resistplast/Fibraprint/
+  // Otros; film → PROVEEDORES_FILM. El valor legacy (guías viejas) se conserva
+  // como opción para no obligar a re-elegir lo ya registrado.
+  const lista = [...proveedoresDe(descripcion)]
+  if (!valor) return lista
+  return lista.includes(valor) ? lista : [valor, ...lista]
 }
 
 export function RecepcionItemsEditor({
@@ -471,7 +473,7 @@ export function RecepcionItemsEditor({
                         <SelectValue placeholder="Selecciona proveedor" />
                       </SelectTrigger>
                       <SelectContent>
-                        {opcionesProveedor(it.proveedor).map((p) => (
+                        {opcionesProveedor(it.proveedor, it.descripcion).map((p) => (
                           <SelectItem key={p} value={p}>
                             {p}
                           </SelectItem>
@@ -832,7 +834,7 @@ function PanelPaletas({
                       />
                     </SelectTrigger>
                     <SelectContent>
-                      {opcionesProveedor(p.proveedor || it.proveedor).map((pr) => (
+                      {opcionesProveedor(p.proveedor || it.proveedor, it.descripcion).map((pr) => (
                         <SelectItem key={pr} value={pr}>
                           {pr}
                         </SelectItem>

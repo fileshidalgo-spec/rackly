@@ -249,6 +249,12 @@ export function CrossModuleStock({ origen, codigos, onGotoPiso, onGotoRacks, var
                           {r.sector_nombre}
                         </Badge>
                       )}
+                      {/* 1.1 2026-11-26: proveedor identificado en el cruce Racks→Piso */}
+                      {r.proveedor && (
+                        <Badge variant="outline" className="text-[9px] px-1 py-0 border-violet-500/30 text-violet-400">
+                          {r.proveedor}
+                        </Badge>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {r.codigo_inc && (

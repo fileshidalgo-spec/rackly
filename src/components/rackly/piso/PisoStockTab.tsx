@@ -322,6 +322,12 @@ export function PisoStockTab({
                             {r.sector_nombre}
                           </Badge>
                         )}
+                        {/* 1.1 2026-11-26: proveedor identificado en el stock de piso */}
+                        {r.proveedor && (
+                          <Badge variant="outline" className="text-[9px] px-1 py-0 border-violet-500/30 text-violet-300">
+                            {r.proveedor}
+                          </Badge>
+                        )}
                       </div>
                     </div>
                     )

@@ -1534,3 +1534,21 @@ Work Log:
 
 Stage Summary:
 - Usuario ve el SECTOR junto a cada ubicación en «Stock en Piso» desde el celular y del PC
+
+---
+Task ID: proveedor-etiquetas-pisos-20261126
+Agent: Main Agent
+Task: 1.1 «Al ingresar o hacer una devolución de ETIQUETAS poder escoger el PROVEEDOR (Resistplast/Fibraprint/Otros) para identificarlo en la búsqueda de stock» · Almacén Insumos · Racks y Pisos + verificar QR en ingresos/devoluciones de pisos
+
+Work Log:
+- Exploración: Racks ya tenía proveedor para film (PROVEEDORES_FILM, Select obligatorio en IngresoForm que sirve ingreso+devolución); ETIQUETA* quedaba EXCLUIDA por la regla vieja (ETIQUETA+LAMINA → false). Pisos: 0 soporte de proveedor.
+- BD: piso_movimiento_detalles ADD COLUMN proveedor text + RPC piso_registrar_movimiento (definición VIVA extraída con pg_get_functiondef) inserta proveedor por detalle; NULL si vacío. RLS intacta. Migración documentada 20261126_piso_detalles_proveedor.sql.
+- Regla compartida: requiereProveedor('ETIQUETA*') → true + proveedoresDe(descripcion) (etiquetas vs film) en utils.ts — usada por Racks, Pisos y Recepción (una sola fuente).
+- Racks: MovimientoForm usa proveedoresDe → etiquetas ofrecen Resistplast/Fibraprint/Otros; el stock ya muestra «Prov: X».
+- Pisos: DetalleInput.proveedor → detallesParaRpc + buildDetRows (ruta directa) + derivación de stock (select + provPorFecha, mismo patrón que incPorFecha) → StockPisoItem.proveedor; PisoSectoresTab: selector obligatorio en modos INGRESO y DEVOLUCIÓN con validación; PisoStockTab + CrossModuleStock muestran badge.
+- Paso 5 (conflictos): el editor de Recepción usa faltanProveedor con la MISMA regla → actualizado a proveedoresDe(descripcion) (valor legacy conservado como opción) para que las ETIQUETAS en recepción ofrezcan la lista nueva; 2 suites que afirmaban la regla vieja actualizadas al contrato nuevo.
+- QR en pisos: VERIFICACIÓN — NO existe escáner en la zona pisos (0 coincidencias); existe LectorQR.tsx (cámara BarcodeDetector+jsQR+pistola) en Tránsito para rótulos RKLY|guía. Reportado con recomendación; no se implementó a ciegas.
+- Verificación: tsc 0 · eslint 0 · 63/63 suites (nueva suite test_proveedor_etiquetas, 28 checks) · columna+RPC verificadas en BD.
+
+Stage Summary:
+- ETIQUETAS: ingreso/devolución en Racks y Pisos exige proveedor (Resistplast/Fibraprint/Otros) y el stock lo identifica en Racks (Prov), PisoStockTab, panel cruzado y recepción

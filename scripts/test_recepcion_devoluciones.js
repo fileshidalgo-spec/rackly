@@ -296,7 +296,8 @@ LOTE DEL SISTEMA :             O
     { codigo: '9002', descripcion: 'ETIQUETA AGUA CIELO 500ML', cantidad: '3000', unidad: 'UN' },
   ])
   const { faltanProveedor } = require('@/lib/rackly/recepcion-filas')
-  check('film sin proveedor queda marcado por faltanProveedor', JSON.stringify(faltanProveedor(filasFilm)) === JSON.stringify(['9001']), JSON.stringify(faltanProveedor(filasFilm)))
+  // 1.1 (2026-11-26): ETIQUETAS también exigen proveedor → 9002 queda marcado.
+  check('film+etiqueta sin proveedor quedan marcados por faltanProveedor', JSON.stringify(faltanProveedor(filasFilm)) === JSON.stringify(['9001', '9002']), JSON.stringify(faltanProveedor(filasFilm)))
   // Guardado con el mapeo: la fila nace 'devolucion' con el solicitante como
   // empresa de origen y el contexto del RQ en observaciones.
   stub.__clear()

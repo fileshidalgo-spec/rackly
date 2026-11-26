@@ -55,6 +55,15 @@ export const PROVEEDORES_FILM = [
   'UNION PLAST',
 ] as const
 
+/** Proveedores de ETIQUETAS (1.1, 2026-11-26): lista propia pedida por el
+ *  usuario, distinta a la de film — el proveedor viaja en el movimiento y se
+ *  identifica en la búsqueda de stock (Racks y Pisos). */
+export const PROVEEDORES_ETIQUETAS = [
+  'Resistplast',
+  'Fibraprint',
+  'Otros',
+] as const
+
 // ── Paginación y Polling ────────────────────────────────
 export const PAGE_SIZE = 1000               // Tamaño de página solicitado para queries paginadas (rendimiento 2026-11-05: 28K movs = ~29 páginas en vez de 57; la descarga adapta el tamaño al que el servidor realmente entrega — jamás trunca)
 export const POLLING_INTERVAL = 8000      // ms — refresco de datos en tiempo real

@@ -12,13 +12,14 @@ import {
 import { agruparPoolsLote, remanentesDePool, textoLoteFisico } from '@/lib/rackly/lotes'
 
 import { calcularTurno } from '@/lib/rackly/turno'
-import { BLOQUES, PISOS, PROVEEDORES_FILM } from '@/lib/rackly/constants'
+import { BLOQUES, PISOS } from '@/lib/rackly/constants'
 import { torresDeBloque, posicionesDeBloque } from '@/lib/rackly/ubicaciones'
 import { findCatalogoByCodigo } from '@/lib/rackly/catalogo'
 import { useAuth } from '@/hooks/useAuth'
 import { CatalogoSearchInput } from './CatalogoSearchInput'
 import {
   requiereProveedor,
+  proveedoresDe,
   formatDate,
   isExpired,
   isExpiringSoon,
@@ -438,7 +439,7 @@ function IngresoForm({
                   <SelectValue placeholder="Selecciona proveedor" />
                 </SelectTrigger>
                 <SelectContent>
-                  {PROVEEDORES_FILM.map((p) => (
+                  {proveedoresDe(descripcion).map((p) => (
                     <SelectItem key={p} value={p}>{p}</SelectItem>
                   ))}
                 </SelectContent>

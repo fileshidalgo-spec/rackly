@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
-import { MOVIMIENTOS_ENTRADA, LOCALE } from "@/lib/rackly/constants"
+import { MOVIMIENTOS_ENTRADA, LOCALE, PROVEEDORES_FILM, PROVEEDORES_ETIQUETAS } from "@/lib/rackly/constants"
 import { mensajeError } from '@/lib/rackly/errores'
 
 // ── Tailwind ────────────────────────────────────────────
@@ -79,10 +79,21 @@ export function fmtCantidad(cantidad: number, un?: string): string {
 }
 
 // ── Validación ──────────────────────────────────────────
-/** Verifica si una descripción requiere proveedor (láminas/stretch) */
+/** Lista de proveedores según el material (2026-11-26, 1.1):
+ *  ETIQUETA* → PROVEEDORES_ETIQUETAS (Resistplast/Fibraprint/Otros);
+ *  láminas/stretch → PROVEEDORES_FILM. Usada por Racks y Pisos. */
+export function proveedoresDe(descripcion: string): readonly string[] {
+  const upper = descripcion.toUpperCase().trim()
+  return upper.startsWith('ETIQUETA') ? PROVEEDORES_ETIQUETAS : PROVEEDORES_FILM
+}
+
+/** Verifica si una descripción requiere proveedor (2026-11-26, 1.1):
+ *  · ETIQUETA* — ingreso o devolución de etiquetas exige elegir proveedor
+ *    (antes quedaba excluida: ETIQUETA+LAMINA devolvía false).
+ *  · láminas/stretch — regla original de film, intacta. */
 export function requiereProveedor(descripcion: string): boolean {
   const upper = descripcion.toUpperCase().trim()
-  if (upper.startsWith('ETIQUETA') && upper.includes('LAMINA')) return false
+  if (upper.startsWith('ETIQUETA')) return true
   return upper.includes('LAMINA') || upper.includes('STRETCH')
 }
 

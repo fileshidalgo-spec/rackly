@@ -46,6 +46,10 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from 'sonner'
 import { extractError, proveedoresDe, requiereProveedor } from '@/lib/utils'
+import { listarArticuloPorRecepcionId } from '@/lib/rackly/transito'
+import { rotuloDesdeFila, prefillDesdeRotulo, type RotuloIngreso } from '@/lib/rackly/ingreso-qr'
+import { parsearPayloadQR } from '@/lib/rackly/qr-rotulo'
+import { LectorQR } from '@/components/rackly/transito/LectorQR'
 import { puedeEditarLotePerfil, construirOpcionesLote, calcularAjusteCantidad } from '@/lib/rackly/lote'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
 import { leerContextoSalidaRq, detectarRqParaSalida, type ContextoSalidaRq, type RqSalidaDetectada } from '@/lib/rackly/rq-contexto-salida'
@@ -57,7 +61,7 @@ import {
   RotateCcw, CalendarOff, Calendar, Warehouse, Sparkles, ChevronRight,
   Check, AlertTriangle, ToggleLeft, ToggleRight, Layers, ChevronDown, Lock,
   Clock, RotateCwIcon, TriangleAlert, MapPin,
-  Pencil,
+  Pencil, ScanLine,
 } from 'lucide-react'
 import { mensajeError } from '@/lib/rackly/errores'
 
@@ -1294,6 +1298,97 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
       updated[i] = { ...updated[i], sin_lote: !updated[i].sin_lote, lote: '' }
       return updated
     })
+  }
+
+  // ── Ingreso/devolución por QR (2026-11-26, paridad con Racks > Ocupación):
+  // escanear el rótulo de paleta impreso por Recepción llena una fila del
+  // formulario con sus datos; el operario solo elige la posición y registra.
+  // El REGISTRO sigue siendo el mismo de siempre (registrarIngresoPosicion):
+  // aquí solo hay prefill — ninguna escritura nueva en BD. ──
+  const [lectorPisoAbierto, setLectorPisoAbierto] = useState(false)
+  const [lectorPisoPara, setLectorPisoPara] = useState<'ing' | 'dev'>('ing')
+  const [escaneandoRotuloPiso, setEscaneandoRotuloPiso] = useState(false)
+  const [rotuloPiso, setRotuloPiso] = useState<{ ing: RotuloIngreso | null; dev: RotuloIngreso | null }>({ ing: null, dev: null })
+  const [rotuloPisoFila, setRotuloPisoFila] = useState<{ ing: number; dev: number }>({ ing: 0, dev: 0 })
+  const resolviendoRotuloPisoRef = useRef(false)
+
+  async function resolverRotuloPiso(texto: string) {
+    const prefix = lectorPisoPara
+    if (resolviendoRotuloPisoRef.current) return
+    const p = parsearPayloadQR(texto)
+    if (!p) {
+      toast.error('El QR no es un rótulo de Rackly', { description: texto.slice(0, 60) })
+      return
+    }
+    if (!p.identidad) {
+      toast.error('Rótulo legado sin QR de paleta', {
+        description: 'Este rótulo viejo no identifica la paleta exacta — reimprímelo en Recepción o digita los datos.',
+      })
+      return
+    }
+    resolviendoRotuloPisoRef.current = true
+    setEscaneandoRotuloPiso(true)
+    try {
+      const fila = await listarArticuloPorRecepcionId(p.identidad)
+      if (!fila) {
+        toast.error('El rótulo no corresponde a una fila de Recepción', {
+          description: 'Verifica que el rótulo fue impreso por Recepción o registra el ingreso manualmente.',
+        })
+        return
+      }
+      const rotulo = rotuloDesdeFila(fila)
+      const pf = prefillDesdeRotulo(rotulo)
+      // La fila de piso exige bloque_id del catálogo (validRows filtra sin él):
+      // resolver por código EXACTO, mismo idioma que handleCodeBlur.
+      const bloque = await buscarBloquePorCodigo(pf.codigo.trim().toUpperCase())
+      const filas = prefix === 'ing' ? ingRows : devRows
+      // Si la fila 1 ya tiene artículo elegido, AGREGA una fila nueva en vez de pisarla.
+      const idx = filas[0]?.bloque_id ? filas.length : 0
+      const prov = rotulo.proveedor.trim()
+      const nueva: RowEntry = {
+        ...EMPTY_ROW,
+        bloque_id: bloque?.id ?? '',
+        codigo: bloque?.codigo ?? pf.codigo,
+        descripcion: bloque?.descripcion ?? pf.descripcion,
+        unidad: bloque?.unidad ?? pf.un,
+        cantidad: pf.cantidad,
+        lote: pf.lote,
+        sin_lote: pf.sinLote,
+        fecha_vencimiento: pf.fVenc,
+        sin_vencimiento: pf.sinFecha,
+        // Proveedor del rótulo solo si es opción válida de SU lista (regla única proveedoresDe).
+        proveedor: requiereProveedor(pf.descripcion) && (proveedoresDe(pf.descripcion) as readonly string[]).includes(prov) ? prov : '',
+      }
+      const updateRows = prefix === 'ing' ? setIngRows : setDevRows
+      updateRows((prev) => { const u = [...prev]; u[idx] = nueva; return u })
+      setRotuloPisoFila((s) => ({ ...s, [prefix]: idx }))
+      setRotuloPiso((s) => ({ ...s, [prefix]: rotulo }))
+      setLectorPisoAbierto(false)
+      toast.success(`${rotulo.codigo}${rotulo.nPaleta != null ? ` · Paleta ${rotulo.nPaleta}` : ''} — fila ${idx + 1} lista, elige la posición y registra`, {
+        description: bloque
+          ? `Guía ${rotulo.numeroDocumento || 'sin número'} · lote ${rotulo.lote || '—'}${rotulo.yaTransferido ? ' · rótulo ya transferido en Tránsito (registra la cantidad real)' : ''}`
+          : `Guía ${rotulo.numeroDocumento || 'sin número'} — código fuera de catálogo: elige el artículo en el buscador para poder registrar.`,
+      })
+    } catch (err: unknown) {
+      toast.error('No se pudo leer el rótulo', { description: extractError(err) })
+    } finally {
+      resolviendoRotuloPisoRef.current = false
+      setEscaneandoRotuloPiso(false)
+    }
+  }
+
+  // Quitar el rótulo: si fue fila AGREGADA por el escaneo se elimina; si
+  // sobrescribió la fila 1 vacía, vuelve a EMPTY_ROW.
+  function quitarRotuloPiso(prefix: 'ing' | 'dev') {
+    const idx = rotuloPisoFila[prefix]
+    const updateRows = prefix === 'ing' ? setIngRows : setDevRows
+    updateRows((prev) => {
+      if (idx > 0 && idx === prev.length - 1) return prev.filter((_, i) => i !== idx)
+      const u = [...prev]
+      u[idx] = { ...EMPTY_ROW }
+      return u
+    })
+    setRotuloPiso((s) => ({ ...s, [prefix]: null }))
   }
 
   async function doIngreso() {
@@ -2915,6 +3010,26 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
                     </div>
                   )}
                   <p className="text-xs font-bold text-slate-300">Escribe el codigo y se autocompletara:</p>
+                  {/* Ingreso por QR (paridad con Racks > Ocupación, 2026-11-26) */}
+                  {rotuloPiso.ing ? (
+                    <div className={`rounded-lg border p-2.5 space-y-1 ${rotuloPiso.ing.yaTransferido ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/40 bg-emerald-500/10'}`}>
+                      <div className="flex items-center gap-2">
+                        <ScanLine className={`w-4 h-4 flex-shrink-0 ${rotuloPiso.ing.yaTransferido ? 'text-amber-400' : 'text-emerald-400'}`} />
+                        <span className="text-xs font-bold text-slate-200 flex-1 truncate">
+                          {rotuloPiso.ing.codigo}{rotuloPiso.ing.nPaleta != null ? ` · Paleta ${rotuloPiso.ing.nPaleta}` : ''}
+                        </span>
+                        <button type="button" onClick={() => quitarRotuloPiso('ing')} className="text-[10px] font-semibold text-slate-400 hover:text-rose-400 flex-shrink-0">Quitar</button>
+                      </div>
+                      <p className="text-[10px] text-slate-400 leading-relaxed">
+                        Guía {rotuloPiso.ing.numeroDocumento || 'sin número'} · lote {rotuloPiso.ing.lote || '—'}{rotuloPiso.ing.yaTransferido ? ' · ya transferido: registra la cantidad real' : ` · pendiente ${rotuloPiso.ing.pendiente} ${rotuloPiso.ing.unidadMedida}`}
+                      </p>
+                    </div>
+                  ) : (
+                    <Button type="button" variant="outline" onClick={() => { setLectorPisoPara('ing'); setLectorPisoAbierto(true) }} size="sm" className="w-full gap-2 border-fuchsia-500/40 text-fuchsia-300 hover:bg-fuchsia-500/10 hover:text-fuchsia-200 text-xs">
+                      <ScanLine className="w-4 h-4" />
+                      Escanear rótulo (QR)
+                    </Button>
+                  )}
                   {ingRows.map((row, i) => (
                     <div key={`${ingresoKey}-${i}`} className="rounded-xl border border-emerald-500/15 bg-slate-800/40 backdrop-blur-sm p-4 space-y-3 border-l-2 border-l-emerald-500/40">
                       <div className="grid grid-cols-12 gap-2 items-end">
@@ -3391,6 +3506,26 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
                     <p className="text-[10px] font-bold text-amber-400">Registra articulos devueltos a esta posicion.</p>
                   </div>
                   <p className="text-xs font-bold text-slate-300">Escribe el codigo y se autocompletara:</p>
+                  {/* Devolución por QR (paridad con Racks > Ocupación, 2026-11-26) */}
+                  {rotuloPiso.dev ? (
+                    <div className={`rounded-lg border p-2.5 space-y-1 border-amber-500/40 bg-amber-500/10`}>
+                      <div className="flex items-center gap-2">
+                        <ScanLine className="w-4 h-4 flex-shrink-0 text-amber-400" />
+                        <span className="text-xs font-bold text-slate-200 flex-1 truncate">
+                          {rotuloPiso.dev.codigo}{rotuloPiso.dev.nPaleta != null ? ` · Paleta ${rotuloPiso.dev.nPaleta}` : ''}
+                        </span>
+                        <button type="button" onClick={() => quitarRotuloPiso('dev')} className="text-[10px] font-semibold text-slate-400 hover:text-rose-400 flex-shrink-0">Quitar</button>
+                      </div>
+                      <p className="text-[10px] text-slate-400 leading-relaxed">
+                        Guía {rotuloPiso.dev.numeroDocumento || 'sin número'} · lote {rotuloPiso.dev.lote || '—'}{rotuloPiso.dev.yaTransferido ? ' · ya transferido: registra la cantidad real' : ` · pendiente ${rotuloPiso.dev.pendiente} ${rotuloPiso.dev.unidadMedida}`}
+                      </p>
+                    </div>
+                  ) : (
+                    <Button type="button" variant="outline" onClick={() => { setLectorPisoPara('dev'); setLectorPisoAbierto(true) }} size="sm" className="w-full gap-2 border-fuchsia-500/40 text-fuchsia-300 hover:bg-fuchsia-500/10 hover:text-fuchsia-200 text-xs">
+                      <ScanLine className="w-4 h-4" />
+                      Escanear rótulo (QR)
+                    </Button>
+                  )}
                   {devRows.map((row, i) => (
                     <div key={`${devKey}-${i}`} className="rounded-xl border border-amber-500/15 bg-slate-800/40 backdrop-blur-sm p-4 space-y-3 border-l-2 border-l-amber-500/40">
                       <div className="grid grid-cols-12 gap-2 items-end">
@@ -4221,6 +4356,20 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
         permitirCantidad={!!editLoteNivelId}
         onOpenChange={(o) => { if (!o) { setEditLoteTarget(null); setEditLoteBloqueId(''); setEditLoteNivelId('') } }}
         onGuardar={doEditarLotePiso}
+      />
+
+      {/* ── Escáner de rótulos para ingreso/devolución por QR (Pisos) ──
+          Componente compartido de Tránsito (mismo de Racks > Ocupación):
+          cámara (BarcodeDetector/jsQR) + pistola USB. `escaneandoRotuloPiso`
+          congela el decode mientras la fila se resuelve contra la BD. ── */}
+      <LectorQR
+        open={lectorPisoAbierto}
+        pausado={escaneandoRotuloPiso}
+        onOpenChange={setLectorPisoAbierto}
+        onDetectar={(texto) => void resolverRotuloPiso(texto)}
+        titulo="Escanear rótulo para piso"
+        descripcion="Apunta al QR del rótulo — la fila del formulario se llena con los datos de la paleta y solo eliges la posición."
+        ocupado={escaneandoRotuloPiso ? 'Leyendo rótulo…' : undefined}
       />
     </div>
   )

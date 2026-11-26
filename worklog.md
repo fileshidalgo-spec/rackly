@@ -1567,3 +1567,24 @@ Work Log:
 
 Stage Summary:
 - QR de Racks ya auto-llena el proveedor de etiquetas desde el rótulo; BD endurecida contra duplicados reales; auditoría completa sin más hallazgos
+
+---
+Task ID: qr-pisos-paridad-20261126
+Agent: Main Agent
+Task: 1.1 Escaneo de rótulo QR en PISOS (paridad con Racks) + auditoría 1.2-8
+
+Work Log:
+- Sandbox reciclado: el clon local estaba divergente (commit sintético 0fde678 + solo mode-bits sin confirmar). Verificado que 76879bb (mismo contenido) ya está en origin/main → git reset --hard origin/main (bb0f81d). node_modules recortado (tailwind-merge ausente) → npm install restaurado.
+- 2 capturas del usuario: dialog de Ingreso de Racks (B1·T1·P1·Pos 14) con «Escanear rótulo (QR)» vs dialog de Pisos (A>A1>Pos 1) sin él.
+- Implementación en PisoSectoresTab (prefill puro, CERO escrituras nuevas):
+  · resolverRotuloPiso() reutiliza el pipeline completo de Racks (parsearPayloadQR → listarArticuloPorRecepcionId → rotuloDesdeFila → prefillDesdeRotulo).
+  · bloque_id resuelto por código EXACTO vía buscarBloquePorCodigo (validRows de doIngreso lo exige); si el código no está en catálogo → fila visible + aviso de elegir artículo.
+  · Si la fila 1 ya tiene artículo, AGREGA fila nueva (no pisa el trabajo del operario).
+  · Proveedor del rótulo solo si es opción válida de SU lista (regla única proveedoresDe, compatible con la mejora del 25).
+  · Rótulos legados (sin identidad) rechazados con aviso, igual que Racks.
+  · Banner de rótulo con «Quitar» (elimina fila agregada / vacía la fila 1) en INGRESO y DEVOLUCIÓN; un solo LectorQR montado al pie con prefijo activo ing|dev.
+- El REGISTRO no cambió: registrarIngresoPosicion + validRows + validación de proveedor intactos (suite lo assertiona). Idempotencia BD ya endurecida (índice uuid_sync+tipo del 25).
+- Verificación: tsc 0 · eslint 0 · 64/64 suites (nueva test_qr_pisos: 24 checks de pipeline, guards, whitelist proveedor, paridad UI, no-regresión Racks).
+
+Stage Summary:
+- Pisos ya escanea rótulos en ingreso y devolución con el mismo flujo de Racks; registro y BD intactos

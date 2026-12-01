@@ -59,6 +59,11 @@ export type RalRegistro = {
   /** Auditoría de ediciones (2026-11-12, paridad con la RQ): más reciente
    *  primero, máx 20 — la llena la RPC ral_editar. */
   ediciones: RalEdicionLog[]
+  /** 2026-12-01: transacción ya hecha en el sistema externo Big Magic
+   *  (paridad con la RQ — evita reabrir el documento). */
+  bigMagicAtendido: boolean
+  bigMagicAt: string
+  bigMagicPor: string
 }
 
 /** Entrada del historial de ediciones del RAL (columna rals.ediciones). */
@@ -145,6 +150,9 @@ function filaARal(f: FilaRal): RalRegistro {
     estado: String(f.estado ?? '') || 'Pendiente',
     articulos: 0, // lo rellena listarRals con los items reales
     textoItems: '', // ídem (código+descripción de los items, para búsqueda)
+    bigMagicAtendido: f.big_magic_atendido === true,
+    bigMagicAt: String(f.big_magic_at ?? ''),
+    bigMagicPor: String(f.big_magic_por ?? ''),
     ediciones: Array.isArray(f.ediciones)
       ? (f.ediciones as unknown[]).map(filaARalEdicion)
       : [],
@@ -461,6 +469,19 @@ export async function crearRal(
  * el DELETE por rol EN SILENCIO (HTTP 200, 0 filas) — un operario veía
  * «RAL eliminado» y el RAL seguía vivo. Se pide la fila de vuelta.
  */
+/** Marca/desmarca un RAL como con transacción hecha en el sistema externo
+ *  Big Magic (paridad con marcarRqBigMagic). La RPC revalida el rol
+ *  (admin/almacenero/supervisores) — el guard de UI es solo cortesía.
+ *  Sin defaults en la firma (convención sin_defaults). */
+export async function marcarRalBigMagic(id: string, atendido: boolean, usuarioNombre: string): Promise<void> {
+  const { error } = await dataClient.rpc('ral_marcar_big_magic', {
+    p_id: id,
+    p_atendido: atendido,
+    p_por: usuarioNombre.trim(),
+  })
+  if (error) throw error
+}
+
 export async function eliminarRal(id: string): Promise<void> {
   const { data: borrada, error } = await dataClient
     .from('rals')

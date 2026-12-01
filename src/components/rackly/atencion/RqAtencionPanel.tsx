@@ -44,6 +44,7 @@ import {
 } from '@/lib/rackly/rq-atencion'
 import {
   listarRals,
+  marcarRalBigMagic,
   eliminarRal,
   obtenerRalCompleta,
   type RalRegistro,
@@ -347,6 +348,39 @@ export function RqAtencionPanel({
           ? `${rq.numeroRq || 'RQ'} marcada como ATENDIDA en Big Magic`
           : `${rq.numeroRq || 'RQ'} desmarcada de Big Magic`,
         { description: nuevo ? 'No hace falta volver a abrirla: ya fue procesada en el sistema Big Magic.' : undefined },
+      )
+    } catch (err: unknown) {
+      toast.error('No se pudo marcar Big Magic', { description: mensajeError(err) })
+    } finally {
+      setBigMagicIdCargando('')
+    }
+  }
+
+  /** Big Magic para RAL (2026-12-01, paridad con la RQ): la transacción ya
+   *  se hizo en Big Magic. Optimista sobre `rals`; el realtime de la tabla
+   *  `rals` reconcilia con lo persistido. */
+  async function toggleBigMagicRal(ral: RalRegistro) {
+    const nuevo = !ral.bigMagicAtendido
+    setBigMagicIdCargando(ral.id)
+    try {
+      await marcarRalBigMagic(ral.id, nuevo, perfil?.nombre ?? perfil?.correo ?? '')
+      setRals((prev) =>
+        prev.map((f) =>
+          f.id === ral.id
+            ? {
+                ...f,
+                bigMagicAtendido: nuevo,
+                bigMagicAt: nuevo ? new Date().toISOString() : '',
+                bigMagicPor: nuevo ? perfil?.nombre ?? perfil?.correo ?? '' : '',
+              }
+            : f,
+        ),
+      )
+      toast.success(
+        nuevo
+          ? `${ral.documento ? `RAL ${ral.documento}` : 'RAL'} marcada como ATENDIDA en Big Magic`
+          : `${ral.documento ? `RAL ${ral.documento}` : 'RAL'} desmarcada de Big Magic`,
+        { description: nuevo ? 'No hace falta volver a abrirla: la transacción ya se hizo en el sistema Big Magic.' : undefined },
       )
     } catch (err: unknown) {
       toast.error('No se pudo marcar Big Magic', { description: mensajeError(err) })
@@ -682,6 +716,9 @@ export function RqAtencionPanel({
                   onAtender={() => abrirDetalleRal(f.ral.id)}
                   onEditar={() => void abrirEdicionRal(f.ral)}
                   onEliminar={() => setDeleteRalTarget(f.ral)}
+                  puedeBigMagic={puedeBigMagic}
+                  bigMagicCargando={bigMagicIdCargando === f.ral.id}
+                  onMarcarBigMagic={() => void toggleBigMagicRal(f.ral)}
                 />
               )
             )}
@@ -1095,11 +1132,19 @@ function FilaRalTabla({
   puedeEliminar,
   puedeEditar,
   cargandoEdicion,
+  puedeBigMagic,
+  bigMagicCargando,
+  onMarcarBigMagic,
   onAtender,
   onEditar,
   onEliminar,
 }: {
   r: RalRegistro
+  /** Big Magic (2026-12-01): marca «transacción ya hecha en Big Magic» —
+   *  mismos roles que la RQ; la BD revalida en ral_marcar_big_magic. */
+  puedeBigMagic: boolean
+  bigMagicCargando: boolean
+  onMarcarBigMagic: () => void
   puedeEliminar: boolean
   puedeEditar: boolean
   cargandoEdicion: boolean
@@ -1169,6 +1214,33 @@ function FilaRalTabla({
               </>
             )}
           </Button>
+          {/* Big Magic (2026-12-01): al costado de Ver/Atender — paridad con
+              la fila RQ: marca que la transacción ya se hizo en Big Magic. */}
+          {puedeBigMagic && (
+            <Button
+              size="sm"
+              variant={r.bigMagicAtendido ? 'default' : 'outline'}
+              className={
+                r.bigMagicAtendido
+                  ? 'h-8 gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700'
+                  : 'h-8 gap-1.5 border-amber-400 text-amber-700 hover:bg-amber-50'
+              }
+              onClick={onMarcarBigMagic}
+              disabled={bigMagicCargando}
+              title={
+                r.bigMagicAtendido
+                  ? `Transacción hecha en Big Magic${r.bigMagicPor ? ` por ${r.bigMagicPor}` : ''}${r.bigMagicAt ? ` · ${r.bigMagicAt.slice(0, 10)}` : ''} — clic para desmarcar`
+                  : 'Marcar como YA ATENDIDA en sistema Big Magic (transacción ya realizada — evita reabrir el documento)'
+              }
+            >
+              {bigMagicCargando ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              )}
+              Big Magic{r.bigMagicAtendido ? ' ✓' : ''}
+            </Button>
+          )}
           {puedeEditar && (
             <Button
               variant="ghost"

@@ -1603,3 +1603,18 @@ Work Log:
 
 Stage Summary:
 - El filtro Pendiente ya no se borra con el realtime; supervisores/almacenero marcan las RQ como atendidas en Big Magic al costado de Ver
+
+---
+Task ID: ral-big-magic-20261201
+Agent: Main Agent
+Task: Atención·Insumos — botón Big Magic también para RAL (turno 2)
+
+Work Log:
+- Pedido tras ver el botón funcionando en filas RQ: la fila RAL (p.ej. RAL 8626) no lo tenía.
+- Paridad exacta con la RQ: columnas big_magic_atendido/at/por en `rals` + RPC ral_marcar_big_magic (MISMO guard de roles admin/almacenero/supervisor_almacen/supervisor_operaciones, search_path fijo, sin defaults, revoke/grant).
+- ral.ts: tipo RalRegistro + mapper filaARal + marcarRalBigMagic (RPC con 3 parámetros). Panel: toggleBigMagicRal (optimista sobre setRals; realtime de `rals` reconcilia) + botón al costado de Ver/Atender en FilaRalTabla (mismo estilo: ámbar outline → esmeralda ✓).
+- Fix intermedio: import de marcarRalBigMagic estaba en rq-atencion → movido a '@/lib/rackly/ral'.
+- Verificación: migración aplicada (3 cols + RPC ✓) · humo UPDATE+rollback en RAL real ✓ · tsc 0 · eslint 0 · 65/65 suites (test_big_magic ampliada a 30 checks).
+
+Stage Summary:
+- RAL y RQ comparten el botón Big Magic al costado de Ver; mismos roles, persistente y auditado

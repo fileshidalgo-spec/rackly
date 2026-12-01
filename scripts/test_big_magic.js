@@ -18,6 +18,8 @@ const permisos = leer('src/lib/rackly/permisos.ts')
 const lib = leer('src/lib/rackly/rq-atencion.ts')
 const foto = leer('src/components/rackly/atencion/RqFotoForm.tsx')
 const mig = leer('supabase/migrations/20261201_rq_big_magic.sql')
+const migRal = leer('supabase/migrations/20261201_ral_big_magic.sql')
+const ralLib = leer('src/lib/rackly/ral.ts')
 
 console.log('═══ FIX filtro «Pendiente» (1.2/2/4) ═══')
 check('RQ panel: ref de filtros activos se actualiza SIEMPRE (no solo si (!filtros))', /filtrosActivosRef\.current = \{ busqueda: fBusqueda, estado: fEstado, fecha: fFecha, turno: fTurno \}/.test(panel) && !panel.includes('if (!filtros)\n          filtrosActivosRef'))
@@ -48,7 +50,17 @@ check('tooltip sin marcar explica el propósito (evita reabrir el documento)', p
 check('solo supervisores/almacenero/admin lo ven (puedeBigMagic)', panel.includes('{puedeBigMagic && ('))
 check('optimista + realtime reconcilia; toasts de éxito/error', panel.includes('Optimista: el realtime reconcilia') && panel.includes('marcada como ATENDIDA en Big Magic'))
 check('la RPC revalida el rol aunque alguien manipule la UI', panel.includes('la BD revalida en rq_marcar_big_magic'))
-check('filas RAL sin el botón (scope: solo RQ)', (panel.match(/puedeBigMagic={puedeBigMagic}/g) || []).length === 1)
+check('ambas filas (RQ y RAL) reciben puedeBigMagic (turno 2: RAL incluido)', (panel.match(/puedeBigMagic={puedeBigMagic}/g) || []).length === 2)
+
+console.log('═══ Big Magic RAL (turno 2 — paridad con RQ) ═══')
+check('migración rals: 3 columnas + RPC con el MISMO guard de roles', /ALTER TABLE public\.rals/.test(migRal) && /FUNCTION public\.ral_marcar_big_magic/.test(migRal) && /ARRAY\['admin', 'almacenero', 'supervisor_almacen', 'supervisor_operaciones'\]/.test(migRal))
+check('RPC ral: search_path fijo, sin defaults, revoke/grant', /SET search_path TO 'public'/.test(migRal) && /p_por text\n\)/.test(migRal) && /REVOKE ALL ON FUNCTION public\.ral_marcar_big_magic/.test(migRal))
+check('tipo RalRegistro ampliado con bigMagicAtendido/At/Por', ralLib.includes('bigMagicAtendido: boolean') && ralLib.includes('bigMagicPor: string'))
+check('mapper filaARal lee las columnas snake_case', ralLib.includes('f.big_magic_atendido === true') && ralLib.includes('String(f.big_magic_por'))
+check('marcarRalBigMagic llama a la RPC con los 3 parámetros', ralLib.includes("rpc('ral_marcar_big_magic'") && ralLib.includes('p_por: usuarioNombre.trim()'))
+check('botón Big Magic en FilaRalTabla (junto al Ver/Atender violeta)', panel.includes('la transacción ya se hizo en Big Magic') && /transacción ya hecha en Big Magic/.test(panel))
+check('optimista sobre setRals + realtime de rals reconcilia', panel.includes('async function toggleBigMagicRal') && panel.includes('marcada como ATENDIDA en Big Magic'))
+check('import de marcarRalBigMagic desde ral.ts (no rq-atencion)', /from '@\/lib\/rackly\/ral'/.test(panel) && !/marcarRalBigMagic,[\s\S]{0,200}from '@\/lib\/rackly\/rq-atencion'/.test(panel))
 
 console.log(`\n═══ RESULTADO: ${ok} checks OK ═══`)
 if (fails) { console.log(`═══ ${fails} FALLAS ═══`); process.exit(1) }

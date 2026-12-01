@@ -32,10 +32,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useRegistrosRealtime, type MotivoRealtime } from '@/hooks/useRegistrosRealtime'
-import { puede, puedeEditarSolicitudes } from '@/lib/rackly/permisos'
+import { puede, puedeEditarSolicitudes, puedeMarcarBigMagic } from '@/lib/rackly/permisos'
 import { loadTabState, saveTabState } from '@/lib/rackly/tab-state'
 import {
   listarRqs,
+  marcarRqBigMagic,
   eliminarRq,
   obtenerRqCompleta,
   type RqAtencion,
@@ -90,6 +91,7 @@ import {
   Inbox,
   Trash2,
   PackageOpen,
+  CheckCircle2,
   Eye,
   Pencil,
   X,
@@ -126,6 +128,9 @@ export function RqAtencionPanel({
   // (admin + supervisión) — antes «atencion.editar» mostraba el botón a roles
   // que la BD rechazaría con NO_AUTORIZADO (revisión 2026-11-12).
   const puedeEditar = puedeEditarSolicitudes(perfil)
+  // Big Magic (2026-12-01): marcar RQ ya atendida en el sistema externo.
+  const puedeBigMagic = puedeMarcarBigMagic(perfil)
+  const [bigMagicIdCargando, setBigMagicIdCargando] = useState('')
 
   const [vista, setVista] = useState<Vista>('lista')
   const [rqAbiertaId, setRqAbiertaId] = useState<string>(() =>
@@ -192,8 +197,12 @@ export function RqAtencionPanel({
         // Task 35: fecha exacta + turno del RQ (hoja 004/005).
         const fFecha = filtros?.fecha ?? fechaFiltro
         const fTurno = filtros ? filtros.turno : turnoFiltro === 'todos' ? '' : turnoFiltro
-        if (!filtros)
-          filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado, fecha: fFecha, turno: fTurno }
+        // FIX 2026-12-01: el ref de filtros ACTIVOS se actualiza SIEMPRE con
+        // los filtros de ESTA carga (antes solo cuando no venían explícitos).
+        // El efecto de filtros llama con filtros explícitos → el ref quedaba
+        // viejo ('todos') y CUALQUIER evento realtime recargaba la lista SIN
+        // el filtro: el usuario veía «Pendiente» borrarse al instante.
+        filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado, fecha: fFecha, turno: fTurno }
         const { filas: filasNuevas, total: totalNuevo } = await listarRqs({
           busqueda: fBusqueda,
           estado: fEstado,
@@ -310,6 +319,40 @@ export function RqAtencionPanel({
 
   function buscar() {
     cargar(0, true)
+  }
+
+  /** Big Magic: alterna la marca «ya atendida en sistema Big Magic» de una
+   *  RQ (supervisores/almacenero/admin). La BD revalida el rol en la RPC;
+   *  el realtime repinta la lista (y con el FIX del ref conserva filtros). */
+  async function toggleBigMagic(rq: RqAtencion) {
+    const nuevo = !rq.bigMagicAtendido
+    setBigMagicIdCargando(rq.id)
+    try {
+      await marcarRqBigMagic(rq.id, nuevo, perfil?.nombre ?? perfil?.correo ?? '')
+      // Optimista: el realtime reconcilia con lo persistido.
+      setFilas((prev) =>
+        prev.map((f) =>
+          f.id === rq.id
+            ? {
+                ...f,
+                bigMagicAtendido: nuevo,
+                bigMagicAt: nuevo ? new Date().toISOString() : '',
+                bigMagicPor: nuevo ? perfil?.nombre ?? perfil?.correo ?? '' : '',
+              }
+            : f,
+        ),
+      )
+      toast.success(
+        nuevo
+          ? `${rq.numeroRq || 'RQ'} marcada como ATENDIDA en Big Magic`
+          : `${rq.numeroRq || 'RQ'} desmarcada de Big Magic`,
+        { description: nuevo ? 'No hace falta volver a abrirla: ya fue procesada en el sistema Big Magic.' : undefined },
+      )
+    } catch (err: unknown) {
+      toast.error('No se pudo marcar Big Magic', { description: mensajeError(err) })
+    } finally {
+      setBigMagicIdCargando('')
+    }
   }
 
   function abrirDetalle(id: string) {
@@ -625,6 +668,9 @@ export function RqAtencionPanel({
                   onAtender={() => abrirDetalle(f.rq.id)}
                   onEditar={() => void abrirEdicion(f.rq)}
                   onEliminar={() => setDeleteTarget(f.rq)}
+                  puedeBigMagic={puedeBigMagic}
+                  bigMagicCargando={bigMagicIdCargando === f.rq.id}
+                  onMarcarBigMagic={() => void toggleBigMagic(f.rq)}
                 />
               ) : (
                 <FilaRalTabla
@@ -900,11 +946,19 @@ function FilaRqTabla({
   puedeEliminar,
   puedeEditar,
   cargandoEdicion,
+  puedeBigMagic,
+  bigMagicCargando,
+  onMarcarBigMagic,
   onAtender,
   onEditar,
   onEliminar,
 }: {
   r: RqAtencion
+  /** Big Magic (2026-12-01): marca «ya atendida en Big Magic» — roles
+   *  admin/almacenero/supervisores; la BD revalida en rq_marcar_big_magic. */
+  puedeBigMagic: boolean
+  bigMagicCargando: boolean
+  onMarcarBigMagic: () => void
   puedeEliminar: boolean
   /** FIX auditoría 2026-11-12: la RPC rq_editar_rq exige rol de supervisión
    *  (puedeEditarSolicitudes) — el botón «Editar» usaba puedeEliminar y un
@@ -977,6 +1031,33 @@ function FilaRqTabla({
               </>
             )}
           </Button>
+          {/* Big Magic (2026-12-01): al costado de Ver/Atender — marca que la
+              RQ ya fue procesada en el sistema externo Big Magic. */}
+          {puedeBigMagic && (
+            <Button
+              size="sm"
+              variant={r.bigMagicAtendido ? 'default' : 'outline'}
+              className={
+                r.bigMagicAtendido
+                  ? 'h-8 gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700'
+                  : 'h-8 gap-1.5 border-amber-400 text-amber-700 hover:bg-amber-50'
+              }
+              onClick={onMarcarBigMagic}
+              disabled={bigMagicCargando}
+              title={
+                r.bigMagicAtendido
+                  ? `Atendida en Big Magic${r.bigMagicPor ? ` por ${r.bigMagicPor}` : ''}${r.bigMagicAt ? ` · ${r.bigMagicAt.slice(0, 10)}` : ''} — clic para desmarcar`
+                  : 'Marcar como YA ATENDIDA en sistema Big Magic (evita reabrir el documento)'
+              }
+            >
+              {bigMagicCargando ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              )}
+              Big Magic{r.bigMagicAtendido ? ' ✓' : ''}
+            </Button>
+          )}
           {/* FIX auditoría 2026-11-12: la edición de RQ exige puedeEditarSolicitudes
               (RPC rq_editar_rq) — antes se mostraba con puedeEliminar y fallaba
               con NO_AUTORIZADO. Igual que las filas RAL. */}

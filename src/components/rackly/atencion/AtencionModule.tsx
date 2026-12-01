@@ -163,7 +163,11 @@ export function AtencionModule({
       try {
         const fBusqueda = filtros?.busqueda ?? busqueda
         const fEstado = filtros ? filtros.estado : estadoFiltro === 'todos' ? '' : estadoFiltro
-        if (!filtros) filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado }
+        // FIX 2026-12-01 (hardening): el ref de filtros activos se actualiza
+        // SIEMPRE con los filtros de esta carga — misma regla que el panel RQ;
+        // hoy Tickets carga sin filtros explícitos, pero el patrón latente
+        // mordía en cuanto alguien llamara con filtros.
+        filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado }
         const { filas: filasNuevas, total: totalNuevo } = await listarAtenciones({
           busqueda: fBusqueda,
           estado: fEstado,

@@ -226,6 +226,16 @@ export function puedeEditarSolicitudes(
   return puede(perfil, 'atencion.editar')
 }
 
+/** RQ «atendida en Big Magic» (2026-12-01): admin, almacenero y
+ *  supervisores de almacén/operaciones — pedido del almacén para no reabrir
+ *  documentos ya procesados en el sistema externo. */
+export function puedeMarcarBigMagic(perfil: PerfilConPermisos | null | undefined): boolean {
+  if (!perfil) return false
+  return ['admin', 'almacenero', 'supervisor_almacen', 'supervisor_operaciones'].includes(
+    perfil.rol ?? '',
+  )
+}
+
 /** Etiqueta legible de un permiso (para toasts y badges) */
 export function etiquetaPermiso(permiso: string): string {
   return PERMISOS.find((p) => p.codigo === permiso)?.etiqueta ?? permiso

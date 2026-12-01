@@ -1588,3 +1588,18 @@ Work Log:
 
 Stage Summary:
 - Pisos ya escanea rótulos en ingreso y devolución con el mismo flujo de Racks; registro y BD intactos
+
+---
+Task ID: atencion-filtro-big-magic-20261201
+Agent: Main Agent
+Task: Atención·Insumos — fix filtro Pendiente se borraba + botón «RQ atendida en Big Magic»
+
+Work Log:
+- Sandbox reciclado otra vez: clon en snapshot divergente (0fde678) → git reset --hard origin/main (a52e706) + npm install (node_modules recortado).
+- BUG (1.2/2): el efecto de filtros llama cargar() CON filtros explícitos y el ref filtrosActivosRef solo se actualizaba `if (!filtros)` → ref VIEJO ('todos'); cualquier evento realtime en rq_atenciones recargaba SIN filtro → «carga un momento y se borra». El guard del debounce (firma) impedía el re-filtrado automático.
+- FIX (4/5): ref actualizado SIEMPRE con los filtros de la carga actual (RQ panel) + hardening del mismo patrón latente en Tickets (paso 3). La ventana del debounce se auto-repara (el timeout pendiente recarga con el filtro nuevo).
+- FEATURE Big Magic (4/6/7): columnas big_magic_atendido/at/por + RPC rq_marcar_big_magic (guard espejo rq_editar_rq: admin/almacenero/supervisor_almacen/supervisor_operaciones, search_path fijo, sin defaults, revoke/grant); puedeMarcarBigMagic() en permisos; tipo+mapper+marcarRqBigMagic en rq-atencion.ts; botón al costado de Ver/Atender en filas RQ (outline ámbar → esmeralda ✓ marcado, tooltip con quién/cuándo, toggle), optimistic update + realtime reconcilia; RAL sin el botón; literal de RqFotoForm completo.
+- Verificación: migración aplicada (3 columnas + RPC ✓) · humo UPDATE+rollback en fila real ✓ · tsc 0 · eslint 0 · 65/65 suites (nueva test_big_magic: 22 checks).
+
+Stage Summary:
+- El filtro Pendiente ya no se borra con el realtime; supervisores/almacenero marcan las RQ como atendidas en Big Magic al costado de Ver

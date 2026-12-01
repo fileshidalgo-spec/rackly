@@ -55,6 +55,11 @@ export type RqAtencion = {
   usuarioCorreo: string
   /** Auditoría de ediciones (Task 26): más reciente primero, máx 20. */
   ediciones: RqEdicionLog[]
+  /** 2026-12-01: ya atendida en el sistema externo Big Magic (evita reabrir
+   *  documentos procesados allá). p_por guarda quién la marcó. */
+  bigMagicAtendido: boolean
+  bigMagicAt: string
+  bigMagicPor: string
 }
 
 /** Entrada del historial de ediciones (columna rq_atenciones.ediciones). */
@@ -172,6 +177,9 @@ function mapRq(r: Record<string, unknown>): RqAtencion {
     ediciones: Array.isArray(r.ediciones)
       ? (r.ediciones as unknown[]).map(mapEdicion)
       : [],
+    bigMagicAtendido: r.big_magic_atendido === true,
+    bigMagicAt: str(r.big_magic_at),
+    bigMagicPor: str(r.big_magic_por),
   }
 }
 
@@ -688,6 +696,18 @@ export function payloadRpcEditarRq(
  * varias peticiones sin transacción (peor que fallar claro). Si la RPC no
  * estuviera disponible, el mensaje pide actualizar la pestaña.
  */
+/** Marca/desmarca una RQ como atendida en el sistema externo Big Magic.
+ *  La RPC revalida el rol (admin/almacenero/supervisores) — el guard de UI
+ *  es solo cortesía. Sin defaults en la firma (convención sin_defaults). */
+export async function marcarRqBigMagic(id: string, atendido: boolean, usuarioNombre: string): Promise<void> {
+  const { error } = await dataClient.rpc('rq_marcar_big_magic', {
+    p_id: id,
+    p_atendido: atendido,
+    p_por: usuarioNombre.trim(),
+  })
+  if (error) throw error
+}
+
 export async function editarRq(
   rqId: string,
   encabezado: EncabezadoEditarRq,

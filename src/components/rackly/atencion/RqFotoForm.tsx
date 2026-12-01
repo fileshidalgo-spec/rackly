@@ -564,6 +564,10 @@ export function RqFotoForm({
           usuarioCorreo: perfil.correo,
           // RQ recién creada: sin historial de ediciones (Task 26)
           ediciones: [],
+          // RQ recién creada: sin marca Big Magic (2026-12-01)
+          bigMagicAtendido: false,
+          bigMagicAt: '',
+          bigMagicPor: '',
         },
         articulos: itemsValidos.length,
       })

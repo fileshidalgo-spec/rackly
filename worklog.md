@@ -1618,3 +1618,19 @@ Work Log:
 
 Stage Summary:
 - RAL y RQ comparten el botón Big Magic al costado de Ver; mismos roles, persistente y auditado
+
+---
+Task ID: ral-turno-lista-20261201
+Agent: Main Agent
+Task: Atención·Insumos — el turno de los RAL no salía en la lista
+
+Work Log:
+- Sandbox reciclado de nuevo: clon en snapshot divergente (0fde678) → reset a origin/main (e44d064) + npm install.
+- Diagnóstico: FilaRalTabla pintaba «—» FIJO en TURNO (comentario viejo «el RAL no es hoja de producción: no tiene turno», anterior al pedido 2026-11-12 que agregó rals.turno elegido por el registrador). BD: 190/190 RAL con turno (129 T1 + 61 T2, cero vacíos) — el dato existe, el formulario lo pide, el detalle (RalDetalle:285) lo muestra; SOLO la lista nunca lo renderizaba.
+- Coherencia: por el mismo comentario viejo, coincideFiltroRal EXCLUÍA todos los RAL cuando el filtro de turno estaba activo (T1/T2).
+- Fix (4/5): badge del turno en la fila RAL (paridad con RQ, «—» solo defensivo) + filtro de turno aplica a RAL por SU turno (r.turno !== f.turno) + comentarios actualizados.
+- Suite: test_ral_unificado volteada al comportamiento nuevo (fixture ral1 necesitaba el campo turno — agregado) + 4 checks nuevos en test_big_magic.
+- Verificación: tsc 0 · eslint 0 · 65/65 suites.
+
+Stage Summary:
+- La lista muestra el turno registrado de cada RAL y el filtro de turno ya no los descarta

@@ -47,7 +47,7 @@ const rq2 = {
 const ral1 = {
   id: 'ral-1', createdAt: '2026-10-29T09:00:00Z', fecha: '2026-10-29', documento: '8378',
   transaccion: 'RAL', areaSolicitante: 'MANTENIMIENTO', solicitante: 'JORGE', aprobadoPor: 'ANA',
-  almacen: 'ALM-01', linea: 'L1', fotoUrl: '', notas: '', usuarioId: 'u', usuarioNombre: 'U',
+  almacen: 'ALM-01', linea: 'L1', turno: 'T1', fotoUrl: '', notas: '', usuarioId: 'u', usuarioNombre: 'U',
   usuarioCorreo: 'u@u.pe', estado: 'Pendiente', articulos: 2, textoItems: '118 ACIDO CITRICO 424 TAPAS',
 }
 const ral2 = {
@@ -97,8 +97,8 @@ async function main() {
   )
   check('filtro fecha exacta', coincideFiltroRal(ral1, { ...F0, fecha: '2026-10-29' }) && !coincideFiltroRal(ral1, { ...F0, fecha: '2026-10-30' }))
   check(
-    'filtro TURNO: el RAL no participa (no tiene turno)',
-    !coincideFiltroRal(ral1, { ...F0, turno: 'T1' })
+    'filtro TURNO: el RAL participa por SU turno (fix 2026-12-01)',
+    coincideFiltroRal(ral1, { ...F0, turno: 'T1' }) && !coincideFiltroRal(ral1, { ...F0, turno: 'T2' })
   )
 
   console.log('\n— C. conteosEstado (resumen rápido unificado) —')

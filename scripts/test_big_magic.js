@@ -62,5 +62,12 @@ check('botón Big Magic en FilaRalTabla (junto al Ver/Atender violeta)', panel.i
 check('optimista sobre setRals + realtime de rals reconcilia', panel.includes('async function toggleBigMagicRal') && panel.includes('marcada como ATENDIDA en Big Magic'))
 check('import de marcarRalBigMagic desde ral.ts (no rq-atencion)', /from '@\/lib\/rackly\/ral'/.test(panel) && !/marcarRalBigMagic,[\s\S]{0,200}from '@\/lib\/rackly\/rq-atencion'/.test(panel))
 
+console.log('═══ Turno visible en fila RAL (fix turno 3) ═══')
+const unif = leer('src/lib/rackly/atencion-unificada.ts')
+check('fila RAL: badge del turno registrado (no «—» fijo)', panel.includes('el RAL SÍ tiene turno') && /r\.turno \? \(/.test(panel))
+check('comentario viejo «no tiene turno» eliminado de la fila', !panel.includes('El RAL no es hoja de producción: no tiene turno.'))
+check('filtro de turno aplica a RAL (r.turno !== f.turno)', unif.includes("r.turno !== f.turno") && !unif.includes("los RAL no participan"))
+check('suite ral_unificado volteada al comportamiento nuevo', fs.readFileSync(path.join(BASE, 'scripts/test_ral_unificado.js'), 'utf8').includes('participa por SU turno'))
+
 console.log(`\n═══ RESULTADO: ${ok} checks OK ═══`)
 if (fails) { console.log(`═══ ${fails} FALLAS ═══`); process.exit(1) }

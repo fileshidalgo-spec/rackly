@@ -1178,8 +1178,19 @@ function FilaRalTabla({
         </p>
       </td>
       <td className="px-3 py-2 text-xs text-slate-500">{r.fecha}</td>
-      {/* El RAL no es hoja de producción: no tiene turno. */}
-      <td className="px-3 py-2 text-xs text-slate-300">—</td>
+      {/* FIX 2026-12-01: el RAL SÍ tiene turno — lo elige el registrador
+          (pedido 2026-11-12; columna rals.turno, 190/190 filas con dato).
+          El «—» fijo venía de un comentario anterior a ese pedido. Badge
+          igual que la fila RQ; «—» queda solo como fallback defensivo. */}
+      <td className="px-3 py-2">
+        {r.turno ? (
+          <Badge variant="outline" className="text-[10px]" title={`Turno del RAL: ${r.turno}`}>
+            {r.turno}
+          </Badge>
+        ) : (
+          <span className="text-xs text-slate-300">—</span>
+        )}
+      </td>
       <td className="px-3 py-2 max-w-[150px]">
         {r.linea ? (
           <span className="block text-xs text-slate-600 truncate" title={r.linea}>

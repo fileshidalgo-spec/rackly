@@ -18,8 +18,9 @@
  *       - búsqueda: encabezado + texto de materiales (textoItems).
  *       - estado:   ahora el RAL tiene estado (modelo de atención unificado).
  *       - fecha:    exacta, igual que la columna.
- *       - turno:    el RAL NO tiene turno (no es hoja de producción) → cuando
- *                   el filtro de turno está activo, los RAL no participan.
+ *       - turno:    el RAL SÍ tiene turno (elegido por el registrador,
+ *                   pedido 2026-11-12) — el filtro de turno aplica también
+ *                   a los RAL (fix 2026-12-01).
  *   · El orden resultante es fecha DESC con created_at DESC de desempate:
  *     la lista mezclada se lee igual que la lista de RQ actual.
  *
@@ -43,7 +44,7 @@ export type FiltrosUnificados = {
   estado: string
   /** YYYY-MM-DD o ''. */
   fecha: string
-  /** '' | 'todos' | 'T1' | 'T2' — SOLO RQ (el RAL no tiene turno). */
+  /** '' | 'todos' | 'T1' | 'T2' — aplica a RQ y RAL (fix 2026-12-01). */
   turno: string
 }
 
@@ -65,8 +66,10 @@ export function textoBusquedaRal(r: RalRegistro): string {
 
 /** ¿El RAL pasa los filtros del panel? (los RQ llegan ya filtrados del server). */
 export function coincideFiltroRal(r: RalRegistro, f: FiltrosUnificados): boolean {
-  // Turno: el RAL no tiene turno → solo participa cuando el filtro está cerrado.
-  if (f.turno && f.turno !== 'todos') return false
+  // FIX 2026-12-01: el RAL SÍ tiene turno (elegido por el registrador,
+  // pedido 2026-11-12) — el comentario viejo EXCLUÍA todos los RAL del
+  // filtro de turno. Ahora filtra por SU turno, igual que lo pinta la fila.
+  if (f.turno && f.turno !== 'todos' && r.turno !== f.turno) return false
 
   const estado = f.estado && f.estado !== 'todos' ? f.estado : ''
   if (estado && r.estado !== estado) return false

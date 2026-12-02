@@ -60,6 +60,11 @@ export type RqAtencion = {
   bigMagicAtendido: boolean
   bigMagicAt: string
   bigMagicPor: string
+  /** 2026-12-01 (turno 4): cobertura Big Magic POR ARTÍCULO — la llena
+   *  listarRqs con el agregado de rq_atencion_items (0/0 fuera de la lista:
+   *  el detalle la calcula con sus ítems cargados). */
+  bigMagicOk: number
+  bigMagicTotal: number
 }
 
 /** Entrada del historial de ediciones (columna rq_atenciones.ediciones). */
@@ -117,6 +122,11 @@ export type RqItem = {
   cantidadAtendida: number
   usuarioAtencion: string
   atendidoEn: string
+  /** 2026-12-01 (turno 4): transacción ya hecha en Big Magic PARA ESTE
+   *  artículo (culminado de despacho). Fuente de verdad del indicador. */
+  bigMagicAtendido: boolean
+  bigMagicAt: string
+  bigMagicPor: string
 }
 
 export type NuevoRqItem = {
@@ -180,6 +190,9 @@ function mapRq(r: Record<string, unknown>): RqAtencion {
     bigMagicAtendido: r.big_magic_atendido === true,
     bigMagicAt: str(r.big_magic_at),
     bigMagicPor: str(r.big_magic_por),
+    // Cobertura por artículo: la llena listarRqs (agregado). 0/0 = sin dato.
+    bigMagicOk: 0,
+    bigMagicTotal: 0,
   }
 }
 
@@ -213,6 +226,9 @@ function mapItem(r: Record<string, unknown>): RqItem {
     cantidadAtendida: toNum(r.cantidad_atendida),
     usuarioAtencion: str(r.usuario_atencion),
     atendidoEn: str(r.atendido_en),
+    bigMagicAtendido: r.big_magic_atendido === true,
+    bigMagicAt: str(r.big_magic_at),
+    bigMagicPor: str(r.big_magic_por),
   }
 }
 
@@ -355,7 +371,33 @@ export async function listarRqs(
 
   const { data, error, count } = await q
   if (error) throw error
-  return { filas: ((data ?? []) as Record<string, unknown>[]).map(mapRq), total: count ?? (data ?? []).length }
+  const filas = ((data ?? []) as Record<string, unknown>[]).map(mapRq)
+  // Cobertura Big Magic POR ARTÍCULO (turno 4): un agregado por página
+  // (rq_items_rq_idx cubre rq_id) — sin contadores desnormalizados ni
+  // carreras. Si la lectura falla se degrada a 0/0 (la fila muestra la
+  // marca de encabezado) — nunca bloquea la lista.
+  const ids = filas.map((f) => f.id)
+  if (ids.length > 0) {
+    const { data: cov, error: eCov } = await dataClient
+      .from('rq_atencion_items')
+      .select('rq_id, big_magic_atendido')
+      .in('rq_id', ids)
+    if (!eCov) {
+      const cobertura = new Map<string, { ok: number; total: number }>()
+      for (const c of (cov ?? []) as { rq_id: string; big_magic_atendido: boolean | null }[]) {
+        const acc = cobertura.get(c.rq_id) ?? { ok: 0, total: 0 }
+        acc.total += 1
+        if (c.big_magic_atendido === true) acc.ok += 1
+        cobertura.set(c.rq_id, acc)
+      }
+      for (const f of filas) {
+        const c = cobertura.get(f.id)
+        f.bigMagicOk = c?.ok ?? 0
+        f.bigMagicTotal = c?.total ?? 0
+      }
+    }
+  }
+  return { filas, total: count ?? (data ?? []).length }
 }
 
 /** RQ completa: encabezado + materiales ordenados (para la vista de detalle). */
@@ -696,6 +738,33 @@ export function payloadRpcEditarRq(
  * varias peticiones sin transacción (peor que fallar claro). Si la RPC no
  * estuviera disponible, el mensaje pide actualizar la pestaña.
  */
+/** Estado de la marca Big Magic derivado de la COBERTURA de artículos
+ *  (turno 4): 'nada' → ámbar outline · 'parcial' → AMARILLO (hay artículos
+ *  sin marcar — pedido del almacén: amarillo en vez de verde) · 'total' →
+ *  verde. RQ sin ítems usa la marca de encabezado (legado). ÚNICA fuente
+ *  del color: lista, detalle y encabezado comparten esta función. */
+export function estadoBigMagicRq(
+  r: Pick<RqAtencion, 'bigMagicAtendido' | 'bigMagicOk' | 'bigMagicTotal'>
+): 'nada' | 'parcial' | 'total' {
+  if (r.bigMagicTotal > 0) {
+    if (r.bigMagicOk >= r.bigMagicTotal) return 'total'
+    if (r.bigMagicOk > 0) return 'parcial'
+    return 'nada'
+  }
+  return r.bigMagicAtendido ? 'total' : 'nada'
+}
+
+/** Marca/desmarca UN ARTÍCULO como con transacción hecha en Big Magic
+ *  (turno 4 — paridad con marcarRqBigMagic). La RPC revalida el rol. */
+export async function marcarRqItemBigMagic(itemId: string, atendido: boolean, usuarioNombre: string): Promise<void> {
+  const { error } = await dataClient.rpc('rq_item_marcar_big_magic', {
+    p_item_id: itemId,
+    p_atendido: atendido,
+    p_por: usuarioNombre.trim(),
+  })
+  if (error) throw error
+}
+
 /** Marca/desmarca una RQ como atendida en el sistema externo Big Magic.
  *  La RPC revalida el rol (admin/almacenero/supervisores) — el guard de UI
  *  es solo cortesía. Sin defaults en la firma (convención sin_defaults). */

@@ -1634,3 +1634,19 @@ Work Log:
 
 Stage Summary:
 - La lista muestra el turno registrado de cada RAL y el filtro de turno ya no los descarta
+
+---
+Task ID: rq-items-big-magic-20261201
+Agent: Main Agent
+Task: Atención — Big Magic POR ARTÍCULO + indicador amarillo (parcial) / verde (total)
+
+Work Log:
+- Pedido: en cada artículo culminado de despacho, almaceneros/supervisores marcan si la transacción ya se hizo en Big Magic; mientras la RQ tenga artículos sin marcar el indicador sale AMARILLO, verde solo con TODOS (captura: 3 completos + 1 pendiente).
+- Diseño: fuente de verdad = big_magic_* en rq_atencion_items; cobertura del encabezado = agregado por página en listarRqs (índice rq_items_rq_idx, sin contadores desnormalizados ni carreras); estadoBigMagicRq() en la lib = ÚNICA fuente del color (nada→ámbar outline, parcial→AMARILLO lleno ok/total, total→verde ✓; RQ sin ítems cae a la marca legacy).
+- BD: columnas items + RPC rq_item_marcar_big_magic (guard espejo, search_path, sin defaults) + rq_marcar_big_magic ampliada (masiva = TODOS los ítems, atómico) + revoke/grant.
+- UI: botón por ítem al costado de «Completo» SOLO cuando pendiente=0 (desktop+móvil), tooltip por/cuándo; indicador derivado en fila RQ y encabezado del detalle (clic = masiva); realtime de rq_atencion_items en panel y detalle (tabla añadida a TablaRealtime + canal propio).
+- Fixes intermedios: ancla optimista duplicada RQ/RAL (contexto f.id===rq.id), consts antes de la declaración de items (tsc), tabla en el unión del hook, literal RqFotoForm con bigMagicOk/Total, línea de suite con paréntesis desbalanceados (simplificada).
+- Verificación: migración aplicada (3 cols + 2 RPCs ✓) · humo cobertura 3/4 → parcial/AMARILLO + rollback ✓ · tsc 0 · eslint 0 · 65/65 suites (test_big_magic 49 checks).
+
+Stage Summary:
+- La marca Big Magic ahora vive por artículo; el indicador es amarillo hasta completar todos

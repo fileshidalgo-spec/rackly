@@ -37,6 +37,7 @@ import { loadTabState, saveTabState } from '@/lib/rackly/tab-state'
 import {
   listarRqs,
   marcarRqBigMagic,
+  estadoBigMagicRq,
   eliminarRq,
   obtenerRqCompleta,
   type RqAtencion,
@@ -250,6 +251,9 @@ export function RqAtencionPanel({
   )
 
   useRegistrosRealtime('rq_atenciones', recargarLista)
+  // Turno 4: las marcas Big Magic POR ARTÍCULO solo tocan rq_atencion_items
+  // → canal propio para que el indicador amarillo/verde sea en vivo.
+  useRegistrosRealtime('rq_atencion_items', recargarLista)
 
   /** Carga los RAL (lista unificada): se cargan completos, filtro/orden en
    *  cliente (atencion-unificada.ts). Volumen pequeño por jornada. */
@@ -339,6 +343,9 @@ export function RqAtencionPanel({
                 bigMagicAtendido: nuevo,
                 bigMagicAt: nuevo ? new Date().toISOString() : '',
                 bigMagicPor: nuevo ? perfil?.nombre ?? perfil?.correo ?? '' : '',
+                // Optimista: el realtime de rq_atencion_items reconcilia con
+                // el agregado real de cobertura (ok/total) al recargar.
+                bigMagicOk: nuevo ? Math.max(f.bigMagicTotal, f.bigMagicOk) : 0,
               }
             : f,
         ),
@@ -1068,33 +1075,43 @@ function FilaRqTabla({
               </>
             )}
           </Button>
-          {/* Big Magic (2026-12-01): al costado de Ver/Atender — marca que la
-              RQ ya fue procesada en el sistema externo Big Magic. */}
-          {puedeBigMagic && (
-            <Button
-              size="sm"
-              variant={r.bigMagicAtendido ? 'default' : 'outline'}
-              className={
-                r.bigMagicAtendido
-                  ? 'h-8 gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700'
-                  : 'h-8 gap-1.5 border-amber-400 text-amber-700 hover:bg-amber-50'
-              }
-              onClick={onMarcarBigMagic}
-              disabled={bigMagicCargando}
-              title={
-                r.bigMagicAtendido
-                  ? `Atendida en Big Magic${r.bigMagicPor ? ` por ${r.bigMagicPor}` : ''}${r.bigMagicAt ? ` · ${r.bigMagicAt.slice(0, 10)}` : ''} — clic para desmarcar`
-                  : 'Marcar como YA ATENDIDA en sistema Big Magic (evita reabrir el documento)'
-              }
-            >
-              {bigMagicCargando ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="h-3.5 w-3.5" />
-              )}
-              Big Magic{r.bigMagicAtendido ? ' ✓' : ''}
-            </Button>
-          )}
+          {/* Big Magic (turno 4): al costado de Ver/Atender — DERIVADO de la
+              cobertura de artículos: ámbar outline = nada marcado, AMARILLO
+              lleno = parcial (aún hay artículos sin marcar), verde ✓ = todos.
+              Clic = marcación masiva (la BD revalida el rol). */}
+          {puedeBigMagic && (() => {
+            const modo = estadoBigMagicRq(r)
+            return (
+              <Button
+                size="sm"
+                variant={modo === 'nada' ? 'outline' : 'default'}
+                className={
+                  modo === 'total'
+                    ? 'h-8 gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700'
+                    : modo === 'parcial'
+                      ? 'h-8 gap-1.5 bg-amber-400 text-amber-950 hover:bg-amber-500'
+                      : 'h-8 gap-1.5 border-amber-400 text-amber-700 hover:bg-amber-50'
+                }
+                onClick={onMarcarBigMagic}
+                disabled={bigMagicCargando}
+                title={
+                  modo === 'total'
+                    ? `Todos los artículos con transacción en Big Magic${r.bigMagicPor ? ` por ${r.bigMagicPor}` : ''} — clic para desmarcar todos`
+                    : modo === 'parcial'
+                      ? `${r.bigMagicOk} de ${r.bigMagicTotal} artículos transaccionados en Big Magic — clic para marcar TODOS`
+                      : 'Marcar como YA ATENDIDA en sistema Big Magic (evita reabrir el documento)'
+                }
+              >
+                {bigMagicCargando ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                Big Magic
+                {modo === 'total' ? ' ✓' : modo === 'parcial' ? ` ${r.bigMagicOk}/${r.bigMagicTotal}` : ''}
+              </Button>
+            )
+          })()}
           {/* FIX auditoría 2026-11-12: la edición de RQ exige puedeEditarSolicitudes
               (RPC rq_editar_rq) — antes se mostraba con puedeEliminar y fallaba
               con NO_AUTORIZADO. Igual que las filas RAL. */}

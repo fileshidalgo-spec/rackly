@@ -568,6 +568,8 @@ export function RqFotoForm({
           bigMagicAtendido: false,
           bigMagicAt: '',
           bigMagicPor: '',
+          bigMagicOk: 0,
+          bigMagicTotal: 0,
         },
         articulos: itemsValidos.length,
       })

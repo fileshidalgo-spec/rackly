@@ -45,10 +45,10 @@ check('RqFotoForm: literal de RQ nueva con marca en false', foto.includes('bigMa
 
 console.log('═══ Big Magic: UI al costado de Ver (filas RQ) ═══')
 check('botón Big Magic justo después del botón Ver/Atender', panel.indexOf('Big Magic (2026-12-01): al costado de Ver/Atender') > 0 && panel.includes('<CheckCircle2'))
-check('estado marcado = botón esmeralda con ✓ + tooltip con quién/cuándo', panel.includes("bg-emerald-600 text-white hover:bg-emerald-700") && panel.includes("Big Magic{r.bigMagicAtendido ? ' ✓' : ''}"))
+check('estado total = esmeralda ✓; parcial = AMARILLO lleno con ok/total; nada = ámbar outline', panel.includes("bg-emerald-600 text-white hover:bg-emerald-700") && panel.includes("bg-amber-400 text-amber-950 hover:bg-amber-500") && panel.includes("modo === 'total' ? ' ✓' : modo === 'parcial'"))
 check('tooltip sin marcar explica el propósito (evita reabrir el documento)', panel.includes('evita reabrir el documento'))
 check('solo supervisores/almacenero/admin lo ven (puedeBigMagic)', panel.includes('{puedeBigMagic && ('))
-check('optimista + realtime reconcilia; toasts de éxito/error', panel.includes('Optimista: el realtime reconcilia') && panel.includes('marcada como ATENDIDA en Big Magic'))
+check('optimista + realtime reconcilia; toasts de éxito/error', panel.includes('realtime de rq_atencion_items reconcilia') && panel.includes('marcada como ATENDIDA en Big Magic'))
 check('la RPC revalida el rol aunque alguien manipule la UI', panel.includes('la BD revalida en rq_marcar_big_magic'))
 check('ambas filas (RQ y RAL) reciben puedeBigMagic (turno 2: RAL incluido)', (panel.match(/puedeBigMagic={puedeBigMagic}/g) || []).length === 2)
 
@@ -68,6 +68,27 @@ check('fila RAL: badge del turno registrado (no «—» fijo)', panel.includes('
 check('comentario viejo «no tiene turno» eliminado de la fila', !panel.includes('El RAL no es hoja de producción: no tiene turno.'))
 check('filtro de turno aplica a RAL (r.turno !== f.turno)', unif.includes("r.turno !== f.turno") && !unif.includes("los RAL no participan"))
 check('suite ral_unificado volteada al comportamiento nuevo', fs.readFileSync(path.join(BASE, 'scripts/test_ral_unificado.js'), 'utf8').includes('participa por SU turno'))
+
+console.log('═══ Big Magic POR ARTÍCULO (turno 4) ═══')
+const migItems = leer('supabase/migrations/20261201_rq_items_big_magic.sql')
+const detalle = leer('src/components/rackly/atencion/RqDetalle.tsx')
+const hook = leer('src/hooks/useRegistrosRealtime.ts')
+const fotoForm = leer('src/components/rackly/atencion/RqFotoForm.tsx')
+
+check('migración items: 3 columnas big_magic_* en rq_atencion_items', /ALTER TABLE public\.rq_atencion_items/.test(migItems) && /big_magic_atendido boolean NOT NULL DEFAULT false,/.test(migItems))
+check('RPC rq_item_marcar_big_magic: guard de roles + search_path + sin defaults', /FUNCTION public\.rq_item_marcar_big_magic/.test(migItems) && /ARRAY\['admin', 'almacenero', 'supervisor_almacen', 'supervisor_operaciones'\]/.test(migItems) && /SET search_path TO 'public'/.test(migItems) && /p_por text\n\)/.test(migItems))
+check('marcación masiva ampliada: rq_marcar_big_magic actualiza TAMBIÉN los ítems', /UPDATE public\.rq_atencion_items[\s\S]*?WHERE rq_id = p_id;/.test(migItems))
+check('revoke/grant en ambas RPC', (migItems.match(/REVOKE ALL ON FUNCTION/g) || []).length === 2 && (migItems.match(/GRANT EXECUTE.*TO authenticated;/g) || []).length === 2)
+check('hook: rq_atencion_items en TablaRealtime + canal propio', hook.includes("| 'rq_atencion_items'") && hook.includes("rq_atencion_items: 'rq-items-realtime-sync'"))
+check('RqItem: bigMagicAtendido/At/Por + mapper snake_case', lib.includes('bigMagicAtendido: r.big_magic_atendido === true') && lib.includes('bigMagicPor: str(r.big_magic_por)'))
+check('estadoBigMagicRq: nada/parcial/total — única fuente del color', lib.includes("export function estadoBigMagicRq(") && lib.includes('amarillo en vez de verde') && lib.includes("return r.bigMagicAtendido ? 'total' : 'nada'"))
+check('listarRqs: agregado de cobertura por página con degradación segura', lib.includes(".from('rq_atencion_items')\n      .select('rq_id, big_magic_atendido')") && lib.includes('nunca bloquea la lista'))
+check('marcarRqItemBigMagic: RPC con 3 parámetros (sin defaults)', lib.includes("rpc('rq_item_marcar_big_magic'") && lib.includes('p_item_id: itemId'))
+check('panel: botón RQ derivado con estadoBigMagicRq + canal de ítems', panel.includes('const modo = estadoBigMagicRq(r)') && panel.includes("useRegistrosRealtime('rq_atencion_items', recargarLista)"))
+check('detalle: indicador de encabezado AMARILLO (parcial) + masiva', detalle.includes('okItemsBigMagic') && detalle.includes('marcarTodoBigMagic') && detalle.includes("useRegistrosRealtime('rq_atencion_items', recargar)"))
+check('detalle: botón por ítem SOLO culminado (pendiente = 0), desktop + móvil', (detalle.match(/puedeBigMagic && pendienteDeItem\(it\) === 0/g) || []).length === 2)
+check('detalle: tooltip del ítem explica la confirmación', detalle.includes('el movimiento de este artículo ya se realizó en Big Magic'))
+check('literal RQ nueva con cobertura en cero', fotoForm.includes('bigMagicOk: 0') && fotoForm.includes('bigMagicTotal: 0'))
 
 console.log(`\n═══ RESULTADO: ${ok} checks OK ═══`)
 if (fails) { console.log(`═══ ${fails} FALLAS ═══`); process.exit(1) }

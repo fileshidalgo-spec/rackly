@@ -28,13 +28,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useRegistrosRealtime } from '@/hooks/useRegistrosRealtime'
-import { puedeEditarSolicitudes } from '@/lib/rackly/permisos'
+import { puedeEditarSolicitudes, puedeMarcarBigMagic } from '@/lib/rackly/permisos'
 import {
   atenderItemRq,
   revertirItemRq,
   obtenerRqCompleta,
   estadoDeItem,
   pendienteDeItem,
+  marcarRqBigMagic,
+  marcarRqItemBigMagic,
+  estadoBigMagicRq,
   type RqAtencion,
   type RqItem,
   type RqEdicionLog,
@@ -169,12 +172,90 @@ export function RqDetalle({
   onIrAPiso: (target: PisoTargetPosicion) => void
 }) {
   const { perfil } = useAuth()
+  // Big Magic por artículo (turno 4): el indicador del encabezado se deriva
+  // de la cobertura de ítems cargados; la marca por ítem es por artículo.
+  const puedeBigMagic = puedeMarcarBigMagic(perfil)
+  const [bigMagicCargando, setBigMagicCargando] = useState('')
+
+  /** Marcación masiva desde el encabezado: TODOS los artículos (la RPC
+   *  rq_marcar_big_magic actualiza ítems + encabezado en la misma fila). */
+  async function marcarTodoBigMagic() {
+    if (!rq) return
+    const nuevo = modoBigMagic !== 'total'
+    setBigMagicCargando('rq')
+    try {
+      await marcarRqBigMagic(rq.id, nuevo, perfil?.nombre || perfil?.correo || '')
+      setItems((prev) =>
+        prev.map((f) => ({
+          ...f,
+          bigMagicAtendido: nuevo,
+          bigMagicAt: nuevo ? new Date().toISOString() : '',
+          bigMagicPor: nuevo ? perfil?.nombre || perfil?.correo || '' : '',
+        })),
+      )
+      setRq((prev) =>
+        prev
+          ? {
+              ...prev,
+              bigMagicAtendido: nuevo,
+              bigMagicAt: nuevo ? new Date().toISOString() : '',
+              bigMagicPor: nuevo ? perfil?.nombre || perfil?.correo || '' : '',
+            }
+          : prev,
+      )
+      toast.success(
+        nuevo ? 'TODOS los artículos marcados como transaccionados en Big Magic' : 'Marcas Big Magic desmarcadas',
+      )
+    } catch (err: unknown) {
+      toast.error('No se pudo marcar Big Magic', { description: mensajeError(err) })
+    } finally {
+      setBigMagicCargando('')
+    }
+  }
+
+  /** Marca Big Magic de UN artículo culminado de despacho (pendiente = 0). */
+  async function marcarItemBigMagic(it: RqItem) {
+    const nuevo = !it.bigMagicAtendido
+    setBigMagicCargando(it.id)
+    try {
+      await marcarRqItemBigMagic(it.id, nuevo, perfil?.nombre || perfil?.correo || '')
+      setItems((prev) =>
+        prev.map((f) =>
+          f.id === it.id
+            ? {
+                ...f,
+                bigMagicAtendido: nuevo,
+                bigMagicAt: nuevo ? new Date().toISOString() : '',
+                bigMagicPor: nuevo ? perfil?.nombre || perfil?.correo || '' : '',
+              }
+            : f,
+        ),
+      )
+      toast.success(
+        nuevo
+          ? `Artículo ${it.codigo} marcado como transaccionado en Big Magic`
+          : `Artículo ${it.codigo} desmarcado de Big Magic`,
+      )
+    } catch (err: unknown) {
+      toast.error('No se pudo marcar Big Magic', { description: mensajeError(err) })
+    } finally {
+      setBigMagicCargando('')
+    }
+  }
   // Permiso granular (rol + overrides por usuario): editar RQ = acción «Editar»
   // Edición: espejo del guard de la RPC rq_editar_rq (admin + supervisión)
   // — antes «atencion.editar» mostraba el botón a roles que la BD rechazaría.
   const puedeEditar = puedeEditarSolicitudes(perfil)
   const [rq, setRq] = useState<RqAtencion | null>(null)
   const [items, setItems] = useState<RqItem[]>([])
+  // Turno 4: cobertura Big Magic derivada de los ítems cargados — el
+  // indicador del encabezado es AMARILLO hasta que TODOS estén marcados.
+  const okItemsBigMagic = items.filter((f) => f.bigMagicAtendido).length
+  const modoBigMagic = estadoBigMagicRq({
+    bigMagicAtendido: rq?.bigMagicAtendido ?? false,
+    bigMagicOk: okItemsBigMagic,
+    bigMagicTotal: items.length,
+  })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [cantidades, setCantidades] = useState<Record<string, string>>({})
@@ -237,6 +318,9 @@ export function RqDetalle({
     [cargar]
   )
   useRegistrosRealtime('rq_atenciones', recargar)
+  // Turno 4: las marcas Big Magic por artículo tocan rq_atencion_items →
+  // canal propio para que lo que marca otro usuario aparezca en vivo.
+  useRegistrosRealtime('rq_atencion_items', recargar)
 
   function abrirConfirmacion(item: RqItem) {
     // FIX auditoría Task 20 (M2): aNumero en vez de parseFloat — "1,5" antes
@@ -433,6 +517,38 @@ export function RqDetalle({
                 <Pencil className="h-3.5 w-3.5" /> Editar
               </Button>
             )}
+            {/* Turno 4: indicador Big Magic derivado de la cobertura de
+                artículos — AMARILLO (parcial) hasta que TODOS estén marcados. */}
+            {puedeBigMagic && (
+              <Button
+                size="sm"
+                variant={modoBigMagic === 'nada' ? 'outline' : 'default'}
+                className={
+                  modoBigMagic === 'total'
+                    ? 'h-8 gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700'
+                    : modoBigMagic === 'parcial'
+                      ? 'h-8 gap-1.5 bg-amber-400 text-amber-950 hover:bg-amber-500'
+                      : 'h-8 gap-1.5 border-amber-400 text-amber-700 hover:bg-amber-50'
+                }
+                onClick={() => void marcarTodoBigMagic()}
+                disabled={bigMagicCargando !== ''}
+                title={
+                  modoBigMagic === 'total'
+                    ? 'Todos los artículos con transacción en Big Magic — clic para desmarcar todos'
+                    : modoBigMagic === 'parcial'
+                      ? `${okItemsBigMagic} de ${items.length} artículos transaccionados en Big Magic — clic para marcar TODOS`
+                      : 'Marcar TODOS los artículos como transaccionados en Big Magic'
+                }
+              >
+                {bigMagicCargando === 'rq' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                Big Magic
+                {modoBigMagic === 'total' ? ' ✓' : modoBigMagic === 'parcial' ? ` ${okItemsBigMagic}/${items.length}` : ''}
+              </Button>
+            )}
             <Badge variant="outline" className={`${ESTADO_RQ_CLASE[rq.estado] ?? ''}`}>
               {rq.estado}
             </Badge>
@@ -603,6 +719,34 @@ export function RqDetalle({
                         <span className="text-[11px] text-emerald-600 flex items-center gap-1" title="Ya completaste este artículo">
                           <PackageOpen className="h-3.5 w-3.5" /> Completo
                         </span>
+                        {/* Turno 4: Big Magic POR ARTÍCULO — solo para artículos
+                            CULMINADOS de despacho (pendiente = 0), al costado
+                            de «Completo». La BD revalida el rol en la RPC. */}
+                        {puedeBigMagic && pendienteDeItem(it) === 0 && (
+                          <Button
+                            size="sm"
+                            variant={it.bigMagicAtendido ? 'default' : 'outline'}
+                            className={
+                              it.bigMagicAtendido
+                                ? 'h-7 gap-1 px-2 text-[10px] bg-emerald-600 text-white hover:bg-emerald-700'
+                                : 'h-7 gap-1 px-2 text-[10px] border-amber-400 text-amber-700 hover:bg-amber-50'
+                            }
+                            onClick={() => void marcarItemBigMagic(it)}
+                            disabled={bigMagicCargando !== ''}
+                            title={
+                              it.bigMagicAtendido
+                                ? `Transacción hecha en Big Magic${it.bigMagicPor ? ` por ${it.bigMagicPor}` : ''}${it.bigMagicAt ? ` · ${it.bigMagicAt.slice(0, 10)}` : ''} — clic para desmarcar`
+                                : 'Confirmar que el movimiento de este artículo ya se realizó en Big Magic'
+                            }
+                          >
+                            {bigMagicCargando === it.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3 w-3" />
+                            )}
+                            Big Magic{it.bigMagicAtendido ? ' ✓' : ''}
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -772,6 +916,31 @@ export function RqDetalle({
                     )}
                   </div>
                   <div className="flex items-center gap-1">
+                    {puedeBigMagic && pendienteDeItem(it) === 0 && (
+                      <Button
+                        size="sm"
+                        variant={it.bigMagicAtendido ? 'default' : 'outline'}
+                        className={
+                          it.bigMagicAtendido
+                            ? 'h-8 gap-1 text-[11px] bg-emerald-600 text-white hover:bg-emerald-700'
+                            : 'h-8 gap-1 text-[11px] border-amber-400 text-amber-700 hover:bg-amber-50'
+                        }
+                        onClick={() => void marcarItemBigMagic(it)}
+                        disabled={bigMagicCargando !== ''}
+                        title={
+                          it.bigMagicAtendido
+                            ? `Transacción hecha en Big Magic${it.bigMagicPor ? ` por ${it.bigMagicPor}` : ''} — clic para desmarcar`
+                            : 'Confirmar que el movimiento de este artículo ya se realizó en Big Magic'
+                        }
+                      >
+                        {bigMagicCargando === it.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        Big Magic{it.bigMagicAtendido ? ' ✓' : ''}
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       size="sm"

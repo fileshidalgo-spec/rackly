@@ -6,15 +6,18 @@
  * Suite STUB (atencion-excel.ts importa atencion-reporte que toca
  * dataClient; el xlsx real queda --external y no se usa en las funciones
  * puras probadas aquí):
- *   A. tablaTablero: título/filtros + cabecera LINEA..Suma de CANTIDAD +
- *      filas sumadas por código SIN totales por línea (pedido 2026-11-12)
- *      + TOTAL GENERAL al cierre.
+ * 2026-12-02: formato EXACTO al archivo modelo del usuario — UNA fecha +
+ * TURNO, cabecera LINEA·PRODUCTO·CODIGO·DESCRIPCIÓN·CANTIDAD, grupos estilo
+ * tabla dinámica (LÍNEA/PRODUCTO solo en la primera fila) con merges,
+ * SIN «Salidas NETAS» y SIN TOTAL GENERAL.
+ *   A. tablaTablero + mergesDeTablero (formato modelo).
  *   B. nombreArchivoTablero.
+ *   D. raíz del «(sin RQ)»: eliminarRq borra el ledger + FK CASCADE.
  *   C. filasHojaSalidas: 'Turno salida' NUNCA vacío (columna o derivado
  *      de la hora Lima — 309 filas históricas venían con '').
  */
+const fs = require('fs')
 const stub = require('../scripts/stubs/supabase_client_stub.js')
-const { tablaTablero, nombreArchivoTablero, filasHojaSalidas } = require('../src/lib/rackly/atencion-excel')
 
 let ok = 0
 function check(nombre, cond) {
@@ -27,29 +30,35 @@ function check(nombre, cond) {
   }
 }
 
-// ── A. tablaTablero ───────────────────────────────────────────────────
+// ── A. tablaTablero + mergesDeTablero (formato modelo 2026-12-02) ─────
 const filas = [
   { linea: 'Línea 2', producto: 'SPORADE TROPICAL', sku: '118', descripcion: 'ÁCIDO CÍTRICO', cantidad: 10, numTomas: 4 },
   { linea: 'Línea 2', producto: 'VOLT ORIGINAL', sku: 'TAU', descripcion: 'TAURINA', cantidad: 7, numTomas: 1 },
   { linea: 'Materiales auxiliares', producto: 'MATERIALES AUXILIARES', sku: 'AC-101', descripcion: 'ALCALINO', cantidad: 2, numTomas: 1 },
 ]
-const aoa = tablaTablero('2026-11-10', '2026-11-10', ['T1', 'T2'], filas, '12/11/2026, 09:00:00')
+const { tablaTablero, nombreArchivoTablero, filasHojaSalidas, mergesDeTablero } = require('../src/lib/rackly/atencion-excel')
+const aoa = tablaTablero('2026-11-10', ['T1', 'T2'], filas)
 
 check('A1 · título', aoa[0][0] === 'TABLERO DE ATENCIONES POR LÍNEA Y MATERIALES AUXILIARES')
-check('A2 · filtros FECHA y TURNO', aoa[1][0] === 'FECHA: 2026-11-10 al 2026-11-10' && aoa[2][0] === 'TURNO: T1 · T2')
-check('A3 · nota de salidas netas', String(aoa[3][0]).includes('Salidas NETAS') && String(aoa[3][0]).includes('Generado'))
-check('A4 · cabecera en fila 5', JSON.stringify(aoa[5]) === JSON.stringify(['LINEA', 'PRODUCTO', 'sku', 'DESCRIPCION', 'Suma de CANTIDAD']))
-check('A5 · filas de datos en orden', aoa[6][0] === 'Línea 2' && aoa[6][2] === '118' && aoa[6][4] === 10 && aoa[7][2] === 'TAU' && aoa[7][4] === 7)
-check('A6 · SIN subtotal al cambiar de línea (pedido 2026-11-12)', aoa[8][0] === 'Materiales auxiliares' && aoa[8][4] === 2)
-check('A7 · ninguna fila empieza con «Total »', aoa.every((r) => String(r[0] ?? '').startsWith('Total ') === false))
-check('A8 · TOTAL GENERAL cierra (19 = 10 + 7 + 2)', aoa[9][0] === 'TOTAL GENERAL' && aoa[9][4] === 19 && aoa.length === 10)
-check('A9 · sin filas → solo TOTAL GENERAL 0', (() => {
-  const a = tablaTablero('2026-11-01', '2026-11-01', ['T1'], [], 'g')
-  return a.length === 7 && a[6][0] === 'TOTAL GENERAL' && a[6][4] === 0
-})())
+check('A2 · fila 2 vacía + FECHA única (espacio final del modelo) + TURNO', aoa[1].length === 0 && aoa[2][0] === 'FECHA: 2026-11-10 ' && aoa[3][0] === 'TURNO: T1 · T2')
+check('A3 · SIN línea «Salidas NETAS» y SIN «al …» de rango', !JSON.stringify(aoa.slice(0, 5)).includes('Salidas NETAS') && !String(aoa[2][0]).includes(' al '))
+check('A4 · cabecera EXACTA del modelo en fila 6', JSON.stringify(aoa[5]) === JSON.stringify(['LINEA', 'PRODUCTO', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD']))
+check('A5 · grupos estilo pivot: LÍNEA y PRODUCTO solo en la primera fila', aoa[6][0] === 'Línea 2' && aoa[6][1] === 'SPORADE TROPICAL' && aoa[6][2] === '118' && aoa[6][4] === 10 && aoa[7][0] === '' && aoa[7][1] === 'VOLT ORIGINAL' && aoa[7][4] === 7 && aoa[8][0] === 'Materiales auxiliares' && aoa[8][4] === 2)
+check('A6 · SIN TOTAL GENERAL (el modelo no lo trae)', aoa.length === 9 && aoa.every((r) => String(r[0] ?? '') !== 'TOTAL GENERAL'))
+check('A7 · sin filas → solo estructura (6 filas)', tablaTablero('2026-11-01', ['T1'], []).length === 6)
+check('A8 · merges: título A1:E1 + col A del grupo Línea 2 (sin B, productos de 1 fila)', JSON.stringify(mergesDeTablero(filas)) === JSON.stringify([
+  { s: { r: 0, c: 0 }, e: { r: 0, c: 4 } },
+  { s: { r: 6, c: 0 }, e: { r: 7, c: 0 } },
+]))
 
 // ── B. nombre ─────────────────────────────────────────────────────────
-check('B1 · nombre del archivo con rango', /^Tablero_Atenciones_Linea_2026-11-10_2026-11-10_\d{8}\.xlsx$/.test(nombreArchivoTablero('2026-11-10', '2026-11-10')))
+check('B1 · nombre del archivo con la fecha única dos veces', /^Tablero_Atenciones_Linea_2026-11-10_2026-11-10_\d{8}\.xlsx$/.test(nombreArchivoTablero('2026-11-10', '2026-11-10')))
+
+// ── D. raíz del «(sin RQ)»: ledger muere con la RQ ────────────────────
+const libRq = fs.readFileSync('src/lib/rackly/rq-atencion.ts', 'utf8')
+const migFk = fs.readFileSync('supabase/migrations/20261202_fk_tomas_rq.sql', 'utf8')
+check('D1 · eliminarRq borra el LEDGER rq_atencion_tomas', libRq.includes(".from('rq_atencion_tomas')") && libRq.includes(".eq('rq_id', id)"))
+check('D2 · FK CASCADE rq_atencion_tomas→rq_atenciones en migración', migFk.includes('rq_atencion_tomas_rq_id_fkey') && migFk.includes('ON DELETE CASCADE'))
 
 // ── C. filasHojaSalidas: turno derivado ───────────────────────────────
 const rqs = [{ id: 'rq-1', fecha: '2026-11-10', numeroRq: '0000190001', ordenProduccion: '', productoCodigo: '', productoDescripcion: '', turno: 'T1', turnoRq: 'T1', linea: 'Línea 2', solicitante: 'U', estado: 'Atendido', notas: '', usuarioNombre: 'U', createdAt: '' }]

@@ -1666,3 +1666,19 @@ Work Log:
 
 Stage Summary:
 - El vencimiento se registra por artículo al atender; sin vencimiento = botón y despacho normal; la salida directa de otros módulos queda intacta
+
+---
+Task ID: tablero-una-fecha-sin-rq-20261202
+Agent: Main Agent
+Task: Tablero por línea — «sin RQ» reparado, una sola fecha + T1/T2, formato EXACTO al modelo
+
+Work Log:
+- 1.2 (error): el Excel del tablero mostraba filas «(sin RQ)» → 66 tomas del LEDGER rq_atencion_tomas huérfanas (su RQ fue eliminada; la tabla NO tenía FK hacia rq_atenciones — los ítems sí con CASCADE). 26 eran del 2026-12-02 (1,394,716 und).
+- 4 (procedimiento): backup CSV de las 66 → DELETE condicional → FK rq_atencion_tomas_rq_id_fkey ON DELETE CASCADE (migración 20261202_fk_tomas_rq.sql) + eliminarRq borra el ledger explícitamente. Raíz cerrada estructuralmente.
+- Formato EXACTO (archivo modelo del usuario): UNA FECHA + TURNO (sin rango desde/hasta), cabecera LINEA·PRODUCTO·CODIGO·DESCRIPCIÓN·CANTIDAD, grupos estilo tabla dinámica con CELDAS COMBINADAS (A=grupo de línea, B=producto consecutivo), sin «Salidas NETAS…», SIN TOTAL GENERAL, anchos del modelo, CANTIDAD #,##0. Nueva mergesDeTablero (pura).
+- Diálogo: un solo input de fecha + T1/T2 (el rango se quitó; construirTablero se llama con desde=hasta=fecha — sin tocar su lógica).
+- Verificación: diff BD-vs-modelo mostró que el modelo es una captura ANTERIOR del día (tomas posteriores no están) y usa la agrupación línea+sku con producto dominante (1034375 = 911552+122823 de 53720) = la de la app ✓; demo generado pasando por construirTablero real: 55 filas, 82 tomas, neto 5131376.022, orden Línea 1→14 + Jarabe, 24 merges, cero «(sin RQ)».
+- Fixes intermedios: node_modules vacío tras reciclaje (npm install) · Celda.z en el tipo para #,##0 · orden del demo (el SQL ordenaba por texto; se pasó por construirTablero).
+
+Stage Summary:
+- Tablero con una fecha + T1/T2, formato exacto al modelo y data real garantizada (FK CASCADE + limpieza); backup en download/backup_tomas_huerfanas_rq_eliminada_2026-12-02.csv

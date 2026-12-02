@@ -8,13 +8,15 @@
  * DESCRIPCION | Suma de CANTIDAD. Este diálogo elige rango + turnos y
  * genera el libro con ESE formato (construirTablero + exportarExcelTablero).
  *
- * Semántica del filtro (misma del Excel por rango de Recepción):
+ * 2026-12-02 (pedido del almacén): UNA sola FECHA + TURNOS T1/T2 — se
+ * quitó el rango desde/hasta. Formato del Excel EXACTO al archivo modelo
+ * del usuario (LINEA · PRODUCTO · CODIGO · DESCRIPCIÓN · CANTIDAD, grupos
+ * combinados, sin total general).
+ *
+ * Semántica del filtro:
  *   · FECHA  = día de la SALIDA (hora Lima).
  *   · TURNO  = T1 (07:20–19:20) / T2 (19:21–07:19) de la SALIDA; en tomas
  *     históricas sin turno, derivado de la hora (regla del almacén).
- *
- * Igual que el patrón Recepción: defaults AMBOS turnos marcados y fecha de
- * HOY (el pivot diario del usuario); el rango se amplía a gusto.
  */
 
 import { useEffect, useState } from 'react'
@@ -49,8 +51,7 @@ export function TableroExcelDialog({
   open: boolean
   onOpenChange: (o: boolean) => void
 }) {
-  const [desde, setDesde] = useState(hoyISO())
-  const [hasta, setHasta] = useState(hoyISO())
+  const [fecha, setFecha] = useState(hoyISO())
   const [t1, setT1] = useState(true)
   const [t2, setT2] = useState(true)
   const [generando, setGenerando] = useState(false)
@@ -58,8 +59,7 @@ export function TableroExcelDialog({
   // Re-abrir con defaults frescos (hoy, ambos turnos)
   useEffect(() => {
     if (open) {
-      setDesde(hoyISO())
-      setHasta(hoyISO())
+      setFecha(hoyISO())
       setT1(true)
       setT2(true)
     }
@@ -67,10 +67,6 @@ export function TableroExcelDialog({
 
   async function exportar() {
     if (generando) return
-    if (desde > hasta) {
-      toast.error('Rango inválido', { description: 'La fecha DESDE es mayor que HASTA.' })
-      return
-    }
     const turnos = [...(t1 ? ['T1'] : []), ...(t2 ? ['T2'] : [])]
     if (turnos.length === 0) {
       toast.error('Sin turnos', { description: 'Marca al menos un turno (T1 o T2) para exportar.' })
@@ -79,16 +75,16 @@ export function TableroExcelDialog({
     setGenerando(true)
     try {
       const datos: DatosReporte = await cargarReporteAtencion(5000)
-      const tablero = construirTablero(datos, { desde, hasta, turnos })
+      const tablero = construirTablero(datos, { desde: fecha, hasta: fecha, turnos })
       if (tablero.tomasEnRango === 0) {
-        toast.info('No hay salidas en ese rango', {
-          description: `${desde} al ${hasta} · turnos ${turnos.join(' + ')} — prueba ampliando el rango o marcando el otro turno.`,
+        toast.info('No hay salidas en esa fecha', {
+          description: `${fecha} · turnos ${turnos.join(' + ')} — prueba el otro turno.`,
         })
         return
       }
-      const nombre = await exportarExcelTablero({ desde, hasta, turnos, filas: tablero.filas })
+      const nombre = await exportarExcelTablero({ fecha, turnos, filas: tablero.filas })
       toast.success(`Excel descargado: ${nombre}`, {
-        description: `${tablero.filas.length} fila(s) · ${tablero.tomasEnRango} salida(s) netas · ${desde} al ${hasta} · turnos ${turnos.join(' + ')}`,
+        description: `${tablero.filas.length} fila(s) · ${tablero.tomasEnRango} salida(s) netas · ${fecha} · turnos ${turnos.join(' + ')}`,
       })
       onOpenChange(false)
     } catch (err: unknown) {
@@ -108,35 +104,22 @@ export function TableroExcelDialog({
             Tablero de atenciones por línea
           </DialogTitle>
           <DialogDescription>
-            Excel con la presentación de tu tabla dinámica: LINEA · PRODUCTO ·
-            sku · DESCRIPCION · Suma de CANTIDAD — el mismo código se suma en
-            UNA fila por línea (salidas netas del almacén, reversas
-            descontadas), con total general y sin totales por línea.
+            Excel EXACTO a tu tabla dinámica: LINEA · PRODUCTO · CODIGO ·
+            DESCRIPCIÓN · CANTIDAD con los grupos combinados — el mismo
+            código se suma en UNA fila por línea (salidas netas del almacén,
+            reversas descontadas), sin total general.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Desde</span>
-              <Input
-                type="date"
-                className="h-9"
-                value={desde}
-                max={hasta}
-                onChange={(e) => setDesde(e.target.value)}
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Hasta</span>
-              <Input
-                type="date"
-                className="h-9"
-                value={hasta}
-                min={desde}
-                onChange={(e) => setHasta(e.target.value)}
-              />
-            </label>
-          </div>
+          <label className="block space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Fecha</span>
+            <Input
+              type="date"
+              className="h-9"
+              value={fecha}
+              onChange={(e) => setFecha(e.target.value)}
+            />
+          </label>
           <div className="space-y-1.5">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Turnos</span>
             <div className="flex gap-4">
@@ -161,10 +144,10 @@ export function TableroExcelDialog({
             </div>
           </div>
           <p className="text-[11px] text-slate-500 rounded-lg border border-slate-100 bg-slate-50 p-2">
-            El rango filtra por la FECHA de la SALIDA a la línea; el turno por la
-            HORA de esa salida (regla del almacén, hora Lima). Las líneas se
-            agrupan con la lista oficial (Línea 1–20 · Materiales auxiliares ·
-            Jarabe); los valores históricos no reconocidos aparecen tal cual.
+            Filtra por la FECHA de la SALIDA a la línea y por el TURNO de esa
+            salida (regla del almacén, hora Lima). Las líneas se agrupan con
+            la lista oficial (Línea 1–20 · Materiales auxiliares · Jarabe);
+            los datos son el NETO real del ledger (reversas descontadas).
           </p>
         </div>
         <DialogFooter className="gap-2 sm:gap-0">

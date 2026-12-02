@@ -30,7 +30,9 @@ import { kpisAtencion, resumenPorArticulo, serieRqsPorDia, serieRqsPorLinea, top
 import type { FilaTablero } from '@/lib/rackly/atencion-tablero'
 import { turnoDeToma } from '@/lib/rackly/atencion-tablero'
 
-type Celda = { s?: Record<string, unknown>; t?: string; v?: unknown }
+type Celda = { s?: Record<string, unknown>; t?: string; v?: unknown   /** Formato numérico de la celda (xlsx-js-style), p. ej. «#,##0». */
+  z?: string
+}
 
 /** Cantidad legible: 3 decimales como máximo (mismo criterio que la UI). */
 const cant3 = (n: number) => Math.round(n * 1000) / 1000
@@ -215,29 +217,74 @@ export function nombreArchivoTablero(desde: string, hasta: string): string {
  * cierra. Sin subtotales por línea (pedido 2026-11-12).
  */
 export function tablaTablero(
-  desde: string,
-  hasta: string,
+  fecha: string,
   turnos: string[],
-  filas: FilaTablero[],
-  generado: string
+  filas: FilaTablero[]
 ): (string | number)[][] {
   const filas2d: (string | number)[][] = []
   filas2d.push(['TABLERO DE ATENCIONES POR LÍNEA Y MATERIALES AUXILIARES'])
-  filas2d.push([`FECHA: ${desde} al ${hasta}`])
-  filas2d.push([`TURNO: ${turnos.join(' · ')}`])
-  filas2d.push([
-    `Salidas NETAS del almacén a líneas (reversas descontadas) · Generado: ${generado}`,
-  ])
   filas2d.push([])
-  filas2d.push(['LINEA', 'PRODUCTO', 'sku', 'DESCRIPCION', 'Suma de CANTIDAD'])
+  // Formato EXACTO del archivo modelo del usuario (2026-12-02): una sola
+  // FECHA + TURNO en líneas propias (el espacio final de FECHA es del
+  // modelo), SIN línea de «Salidas NETAS…» y SIN TOTAL GENERAL.
+  filas2d.push([`FECHA: ${fecha} `])
+  filas2d.push([`TURNO: ${turnos.join(' · ')}`])
+  filas2d.push([])
+  filas2d.push(['LINEA', 'PRODUCTO', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD'])
 
-  let total = 0
+  // Grupos estilo tabla dinámica: la LÍNEA solo en la primera fila de su
+  // grupo y el PRODUCTO solo cuando cambia dentro de la línea (las celdas
+  // se COMBINAN en mergesDeTablero).
+  let lineaAnterior: string | null = null
+  let productoAnterior: string | null = null
   for (const f of filas) {
-    filas2d.push([f.linea, f.producto, f.sku, f.descripcion, Math.round(f.cantidad * 1000) / 1000])
-    total += f.cantidad
+    const nuevaLinea = f.linea !== lineaAnterior
+    const nuevoProducto = nuevaLinea || f.producto !== productoAnterior
+    filas2d.push([
+      nuevaLinea ? f.linea : '',
+      nuevoProducto ? f.producto : '',
+      f.sku,
+      f.descripcion,
+      Math.round(f.cantidad * 1000) / 1000,
+    ])
+    lineaAnterior = f.linea
+    productoAnterior = f.producto
   }
-  filas2d.push(['TOTAL GENERAL', '', '', '', Math.round(total * 1000) / 1000])
   return filas2d
+}
+
+/**
+ * Rangos COMBINADOS de la hoja Tablero (PURO): título A1:E1 + cada grupo
+ * de LÍNEA (col A) y cada tramo de PRODUCTO consecutivo dentro de la línea
+ * (col B) — la misma presentación de la tabla dinámica del usuario.
+ */
+export type RangoCombinado = {
+  s: { r: number; c: number }
+  e: { r: number; c: number }
+}
+
+export function mergesDeTablero(filas: FilaTablero[]): RangoCombinado[] {
+  const merges: RangoCombinado[] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }]
+  const inicioDatos = 6 // fila 7 del Excel (encabezado en la 6)
+  let i = 0
+  while (i < filas.length) {
+    let j = i
+    while (j < filas.length && filas[j].linea === filas[i].linea) j++
+    if (j - i > 1) {
+      merges.push({ s: { r: inicioDatos + i, c: 0 }, e: { r: inicioDatos + j - 1, c: 0 } })
+    }
+    let k = i
+    while (k < j) {
+      let m = k
+      while (m < j && filas[m].producto === filas[k].producto) m++
+      if (m - k > 1) {
+        merges.push({ s: { r: inicioDatos + k, c: 1 }, e: { r: inicioDatos + m - 1, c: 1 } })
+      }
+      k = m
+    }
+    i = j
+  }
+  return merges
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -365,30 +412,23 @@ export async function exportarExcelAtencion(datos: DatosReporte): Promise<string
  * nombre del archivo. La agregación (construirTablero) ya viene lista.
  */
 export async function exportarExcelTablero(args: {
-  desde: string
-  hasta: string
+  fecha: string
   turnos: string[]
   filas: FilaTablero[]
 }): Promise<string> {
   const XLSX = (await import('xlsx-js-style')) as unknown as typeof import('xlsx')
   const wb = XLSX.utils.book_new()
-  const ws = XLSX.utils.aoa_to_sheet(
-    tablaTablero(
-      args.desde,
-      args.hasta,
-      args.turnos,
-      args.filas,
-      new Date().toLocaleString('es-PE')
-    )
-  )
+  const ws = XLSX.utils.aoa_to_sheet(tablaTablero(args.fecha, args.turnos, args.filas))
+  ws['!merges'] = mergesDeTablero(args.filas)
   aplicarEstilosTablero(ws, XLSX)
   XLSX.utils.book_append_sheet(wb, ws, 'Tablero')
-  const nombre = nombreArchivoTablero(args.desde, args.hasta)
+  const nombre = nombreArchivoTablero(args.fecha, args.fecha)
   XLSX.writeFile(wb, nombre)
   return nombre
 }
 
-/** Estilos del tablero: título + filtros + cabecera + total general. */
+/** Estilos del tablero: título + cabecera (fila 6) + CANTIDAD #,##0 y los
+ *  anchos EXACTOS del archivo modelo del usuario (2026-12-02). */
 function aplicarEstilosTablero(
   ws: Record<string, unknown>,
   XLSX: typeof import('xlsx'),
@@ -398,19 +438,25 @@ function aplicarEstilosTablero(
     for (let C = rango.s.c; C <= 4; C++) {
       const addr = XLSX.utils.encode_cell({ r: R, c: C })
       if (!(addr in ws)) continue
-      const v = String((ws[addr] as Celda).v ?? '')
-      if (R === 0) (ws[addr] as Celda).s = EST.titulo
-      else if (R === 3) (ws[addr] as Celda).s = { font: { sz: 9, italic: true, color: { rgb: '64748B' } } }
-      else if (v === 'LINEA') (ws[addr] as Celda).s = EST.cabTabla
-      else if (v === 'TOTAL GENERAL') (ws[addr] as Celda).s = EST.totalGeneral
-      else if (C === 4) {
-        const izq = XLSX.utils.encode_cell({ r: R, c: 0 })
-        if (String((ws[izq] as Celda | undefined)?.v ?? '') === 'TOTAL GENERAL')
-          (ws[addr] as Celda).s = EST.totalGeneral
+      const celda = ws[addr] as Celda
+      if (R === 0) celda.s = EST.titulo
+      else if (R === 5) celda.s = EST.cabTabla
+      else if (C === 4 && R >= 6) {
+        celda.s = {
+          font: { sz: 10 },
+          alignment: { horizontal: 'right', vertical: 'center' },
+        }
+        celda.z = '#,##0'
       }
     }
   }
-  ws['!cols'] = [{ wch: 24 }, { wch: 34 }, { wch: 14 }, { wch: 42 }, { wch: 16 }]
+  ws['!cols'] = [
+    { wch: 21.71 },
+    { wch: 78.57 },
+    { wch: 11.29 },
+    { wch: 62.57 },
+    { wch: 16.86 },
+  ]
   ws['!margins'] = { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }
 }
 

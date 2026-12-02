@@ -1335,6 +1335,19 @@ export async function eliminarRq(id: string): Promise<void> {
     // UI ni totales — peor caso aceptado por diseño, ver orden header-first).
     console.warn(`[eliminarRq] RQ ${id}: header borrado, 0 items borrados (¿RQ sin items o filtro RLS).`)
   }
+  // 2026-12-02 (raíz del «(sin RQ)» en el tablero): el LEDGER de tomas
+  // también muere con la RQ. La FK rq_atencion_tomas_rq_id_fkey (CASCADE,
+  // migración 20261202_fk_tomas_rq) ya lo garantiza en BD; este delete
+  // explícito hace visible el conteo y cubre entornos sin la FK.
+  const { data: tomasBorradas, error: eTomas } = await dataClient
+    .from('rq_atencion_tomas')
+    .delete()
+    .eq('rq_id', id)
+    .select('id')
+  if (eTomas) throw eTomas
+  if ((tomasBorradas ?? []).length === 0) {
+    console.warn(`[eliminarRq] RQ ${id}: 0 tomas del ledger borradas (la FK CASCADE las eliminó o no tenía atenciones).`)
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════

@@ -16,6 +16,7 @@
 
 import { dataClient } from '@/lib/supabase/client'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
+import type { VencimientoAtencion } from './rq-atencion'
 import { exigirActualizadas, exigirBorradas, avisarBorradoFiltrado } from '@/lib/rackly/eliminacion-honesta'
 
 // ═══════════════════════════════════════════════════════════════════
@@ -94,6 +95,9 @@ export type RalItem = {
   cantidadAtendida: number
   usuarioAtencion: string
   atendidoEn: string
+  /** 2026-12-02: vencimiento del producto atendido (paridad con la RQ). */
+  fechaVencimiento: string | null
+  sinVencimiento: boolean
 }
 
 export type RalCompleta = { ral: RalRegistro; items: RalItem[] }
@@ -190,6 +194,8 @@ function filaARalItem(f: FilaRal): RalItem {
     cantidadAtendida: Number(f.cantidad_atendida ?? 0),
     usuarioAtencion: String(f.usuario_atencion ?? ''),
     atendidoEn: String(f.atendido_en ?? ''),
+    fechaVencimiento: f.fecha_vencimiento ? String(f.fecha_vencimiento).slice(0, 10) : null,
+    sinVencimiento: f.sin_vencimiento === true,
   }
 }
 
@@ -514,12 +520,16 @@ export async function eliminarRal(id: string): Promise<void> {
 export async function atenderItemRal(
   itemId: string,
   cantidad: number,
-  usuarioNombre: string
+  usuarioNombre: string,
+  vencimiento?: VencimientoAtencion
 ): Promise<RalItem> {
+  // Convención sin_defaults: siempre se envían TODOS los parámetros.
   const { data, error } = await dataClient.rpc('ral_atender_item', {
     p_item_id: itemId,
     p_cantidad: cantidad,
     p_usuario: usuarioNombre,
+    p_fecha_vencimiento: vencimiento ? vencimiento.fecha : null,
+    p_sin_vencimiento: vencimiento ? vencimiento.sin : false,
   })
   if (!error && data) return filaARalItem(data as FilaRal)
 

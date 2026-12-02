@@ -23,6 +23,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useRegistrosRealtime } from '@/hooks/useRegistrosRealtime'
+import type { VencimientoAtencion } from '@/lib/rackly/rq-atencion'
 import {
   atenderItemRal,
   revertirItemRal,
@@ -57,6 +58,7 @@ import {
   Plus,
   ClipboardList,
   Pencil,
+  CalendarOff,
 } from 'lucide-react'
 import { mensajeError } from '@/lib/rackly/errores'
 
@@ -71,7 +73,7 @@ function fmt(n: number): string {
 }
 
 /** Atención pendiente de confirmar (item + cantidad digitada). */
-type ConfirmacionAtender = { item: RalItem; cantidad: number }
+type ConfirmacionAtender = { item: RalItem; cantidad: number; vencimiento: VencimientoAtencion }
 
 /** Reversión pendiente de confirmar. */
 type ConfirmacionRevertir = { item: RalItem; cantidad: number }
@@ -85,6 +87,8 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [cantidades, setCantidades] = useState<Record<string, string>>({})
+  const [vencimientos, setVencimientos] = useState<Record<string, string>>({})
+  const [sinVenc, setSinVenc] = useState<Record<string, boolean>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
   const [confirmarAtender, setConfirmarAtender] = useState<ConfirmacionAtender | null>(null)
   const [confirmarRevertir, setConfirmarRevertir] = useState<ConfirmacionRevertir | null>(null)
@@ -139,7 +143,20 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
       toast.error('Digita la cantidad a atender')
       return
     }
-    setConfirmarAtender({ item, cantidad: leida })
+    // 2026-12-02: la fecha de vencimiento es obligatoria A MENOS que se marque
+    // «Sin vencimiento» (producto sin vencimiento → se despacha normal).
+    const sinVencimiento = sinVenc[item.id] === true
+    const fechaVenc = (vencimientos[item.id] ?? '').trim()
+    if (!sinVencimiento && !fechaVenc) {
+      toast.error('Registra la fecha de vencimiento o marca «Sin vencimiento»')
+      return
+    }
+
+    setConfirmarAtender({
+      item,
+      cantidad: leida,
+      vencimiento: { fecha: sinVencimiento ? null : fechaVenc, sin: sinVencimiento },
+    })
   }
 
   async function ejecutarAtender() {
@@ -152,10 +169,13 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
       const actualizado = await atenderItemRal(
         conf.item.id,
         conf.cantidad,
-        perfil?.nombre || perfil?.correo || ''
+        perfil?.nombre || perfil?.correo || '',
+        conf.vencimiento
       )
       setItems((prev) => prev.map((it) => (it.id === actualizado.id ? actualizado : it)))
       setCantidades((prev) => ({ ...prev, [actualizado.id]: String(pendienteDeItem(actualizado) || '') }))
+      setVencimientos((prev) => ({ ...prev, [actualizado.id]: '' }))
+      setSinVenc((prev) => ({ ...prev, [actualizado.id]: false }))
       const completo = estadoDeItem(actualizado) === 'Atendido'
       toast.success(
         `Atendido: ${fmt(conf.cantidad)} ${conf.item.unidad}`.trim(),
@@ -374,6 +394,29 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
                             if (e.key === 'Enter') abrirConfirmacion(it)
                           }}
                         />
+                          <Input
+                            type="date"
+                            className="h-8 w-[138px] shrink-0"
+                            value={vencimientos[it.id] ?? ''}
+                            onChange={(e) => setVencimientos((prev) => ({ ...prev, [it.id]: e.target.value }))}
+                            disabled={sinVenc[it.id] === true}
+                            aria-label="Fecha de vencimiento"
+                            title={sinVenc[it.id] ? 'Desactivado: marcado como producto SIN vencimiento' : 'Fecha de vencimiento del producto'}
+                          />
+                          <Button
+                            size="sm"
+                            variant={sinVenc[it.id] ? 'default' : 'outline'}
+                            className={
+                              sinVenc[it.id]
+                                ? 'h-8 gap-1 bg-emerald-600 text-white hover:bg-emerald-700'
+                                : 'h-8 gap-1 border-amber-400 text-amber-700 hover:bg-amber-50'
+                            }
+                            onClick={() => setSinVenc((prev) => ({ ...prev, [it.id]: !prev[it.id] }))}
+                            title={sinVenc[it.id] ? 'El producto NO tiene vencimiento — se despacha normal. Clic para volver a pedir la fecha' : 'El producto no tiene vencimiento: desactiva el campo de fecha y se despacha normal'}
+                          >
+                            {sinVenc[it.id] ? <CheckCircle2 className="h-3 w-3" /> : <CalendarOff className="h-3 w-3" />}
+                            Sin vencimiento{sinVenc[it.id] ? ' ✓' : ''}
+                          </Button>
                         <Button
                           size="sm"
                           className="h-8 gap-1 bg-gradient-to-r from-violet-500 to-purple-600 text-white hover:from-violet-600 hover:to-purple-700"
@@ -389,6 +432,16 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
                         <span className="text-[11px] text-emerald-600 flex items-center gap-1" title="Ya completaste este artículo">
                           <PackageOpen className="h-3.5 w-3.5" /> Completo
                         </span>
+{it.sinVencimiento && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-slate-300 text-slate-600" title="Producto sin fecha de vencimiento">
+                            Sin vencimiento
+                          </Badge>
+                        )}
+                        {!it.sinVencimiento && it.fechaVencimiento && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-200 bg-amber-50 text-amber-700" title="Fecha de vencimiento registrada al atender">
+                            Vence: {it.fechaVencimiento}
+                          </Badge>
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -456,10 +509,19 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
                   Queda: <b className={pendiente > 0 ? 'text-amber-700' : 'text-emerald-600'}>{fmt(pendiente)}</b>
                 </span>
               </div>
+              {it.sinVencimiento ? (
+                <p className="text-[10px] text-slate-400 mt-0.5" title="Producto sin fecha de vencimiento">
+                  Sin fecha de vencimiento
+                </p>
+              ) : it.fechaVencimiento ? (
+                <p className="text-[10px] text-amber-700 mt-0.5" title="Fecha de vencimiento registrada al atender">
+                  Vence: <b>{it.fechaVencimiento}</b>
+                </p>
+              ) : null}
               {pendiente > 0 || excedenteAbierto[it.id] ? (
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Input
-                    className="h-9 flex-1 text-right"
+                    className="h-9 min-w-[110px] flex-1 text-right"
                     inputMode="decimal"
                     placeholder={pendiente > 0 ? String(pendiente) : '+ excedente'}
                     value={cantidades[it.id] ?? ''}
@@ -468,6 +530,29 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
                       if (e.key === 'Enter') abrirConfirmacion(it)
                     }}
                   />
+                  <Input
+                    type="date"
+                    className="h-9 w-[124px] shrink-0"
+                    value={vencimientos[it.id] ?? ''}
+                    onChange={(e) => setVencimientos((prev) => ({ ...prev, [it.id]: e.target.value }))}
+                    disabled={sinVenc[it.id] === true}
+                    aria-label="Fecha de vencimiento"
+                    title={sinVenc[it.id] ? 'Desactivado: marcado como producto SIN vencimiento' : 'Fecha de vencimiento del producto'}
+                  />
+                  <Button
+                    size="sm"
+                    variant={sinVenc[it.id] ? 'default' : 'outline'}
+                    className={
+                      sinVenc[it.id]
+                        ? 'h-9 gap-1 px-2 text-[11px] bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'h-9 gap-1 px-2 text-[11px] border-amber-400 text-amber-700 hover:bg-amber-50'
+                    }
+                    onClick={() => setSinVenc((prev) => ({ ...prev, [it.id]: !prev[it.id] }))}
+                    title={sinVenc[it.id] ? 'El producto NO tiene vencimiento — se despacha normal. Clic para volver a pedir la fecha' : 'El producto no tiene vencimiento: desactiva el campo de fecha y se despacha normal'}
+                  >
+                    {sinVenc[it.id] ? <CheckCircle2 className="h-3 w-3" /> : <CalendarOff className="h-3 w-3" />}
+                    Sin vencimiento{sinVenc[it.id] ? ' ✓' : ''}
+                  </Button>
                   <Button
                     size="sm"
                     className="h-9 gap-1 bg-gradient-to-r from-violet-500 to-purple-600 text-white hover:from-violet-600 hover:to-purple-700"
@@ -533,6 +618,19 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
                 )}
               <br />
               <br />
+              {confirmarAtender?.vencimiento.sin ? (
+                <>
+                  <b>Sin fecha de vencimiento</b> (producto sin vencimiento — se despacha normal).
+                  <br />
+                  <br />
+                </>
+              ) : confirmarAtender?.vencimiento.fecha ? (
+                <>
+                  Vence: <b>{confirmarAtender.vencimiento.fecha}</b>.
+                  <br />
+                  <br />
+                </>
+              ) : null}
               Pendiente después:{' '}
               <b>
                 {confirmarAtender

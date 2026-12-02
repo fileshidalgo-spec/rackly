@@ -1650,3 +1650,19 @@ Work Log:
 
 Stage Summary:
 - La marca Big Magic ahora vive por artículo; el indicador es amarillo hasta completar todos
+
+---
+Task ID: vencimiento-atencion-20261202
+Agent: Main Agent
+Task: Atención — fecha de vencimiento por artículo en la atención (RQ + RAL) + botón «Sin vencimiento»
+
+Work Log:
+- Pedido: poder registrar la fecha de vencimiento de los productos que se atienden a línea (RQ y RAL); si no la tienen, botón al costado para desactivar la función y despachar normal. + auditoría pasos 1.2-8.
+- Descubrimientos clave: (1) vivían DOS sobrecargas de rq_atender_item (3 args legacy + 4 con tomas) → consolidadas en una sola de 6 args (DROP legacy); (2) rq_revertir_item NO estaba en migraciones (solo en la BD) → las 4 definiciones se regeneraron desde pg_get_functiondef (cuerpo vivo, cero transcripción); (3) RqSalidaConfirmador (Racks/Piso/Movimientos) llama atenderItemRq sin UI de vencimiento → params null = salida directa sin registro (no se rompe, paso 5).
+- BD: fecha_vencimiento date + sin_vencimiento boolean en rq_atencion_items y ral_items; RPCs atender guardan la decisión; reverts limpian al llegar a 0.
+- Fixes intermedios: pg_get_functiondef no emite «;» (lote SQL roto ×2) · coma faltante en el ancla de reverts · anclas duplicadas (limpiezas ×2 por archivo) · import multilínea RAL · JWT no presente en humo → set_config del claim dentro de la transacción.
+- UI: campo date + botón «Sin vencimiento» (ámbar→esmeralda ✓) al costado en desktop y móvil, validación «Registra la fecha de vencimiento o marca «Sin vencimiento»», resumen en el diálogo, badges «Vence:»/«Sin vencimiento», limpieza tras atender.
+- Verificación: humo RPC transaccional 6/6 (fecha/sin/revert en RQ y RAL, todo con ROLLBACK) · tsc 0 · eslint 0 · 66/66 suites (nueva test_vencimiento_atencion: 23 checks).
+
+Stage Summary:
+- El vencimiento se registra por artículo al atender; sin vencimiento = botón y despacho normal; la salida directa de otros módulos queda intacta

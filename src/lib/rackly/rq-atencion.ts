@@ -127,7 +127,17 @@ export type RqItem = {
   bigMagicAtendido: boolean
   bigMagicAt: string
   bigMagicPor: string
+  /** 2026-12-02: fecha de vencimiento del producto atendido — null si el
+   *  producto no la tiene (sinVencimiento=true). */
+  fechaVencimiento: string | null
+  sinVencimiento: boolean
 }
+
+/** 2026-12-02: decisión de vencimiento al atender un artículo (RQ y RAL).
+ *  Si el producto no tiene vencimiento, sin=true y fecha=null. En las salidas
+ *  directas desde Racks/Piso (RqSalidaConfirmador) no se envía: la RPC queda
+ *  con fecha=null y sin=false (salida sin registro de vencimiento). */
+export type VencimientoAtencion = { fecha: string | null; sin: boolean }
 
 export type NuevoRqItem = {
   codigo: string
@@ -226,6 +236,8 @@ function mapItem(r: Record<string, unknown>): RqItem {
     cantidadAtendida: toNum(r.cantidad_atendida),
     usuarioAtencion: str(r.usuario_atencion),
     atendidoEn: str(r.atendido_en),
+    fechaVencimiento: r.fecha_vencimiento ? String(r.fecha_vencimiento).slice(0, 10) : null,
+    sinVencimiento: r.sin_vencimiento === true,
     bigMagicAtendido: r.big_magic_atendido === true,
     bigMagicAt: str(r.big_magic_at),
     bigMagicPor: str(r.big_magic_por),
@@ -1026,15 +1038,21 @@ export async function atenderItemRq(
   itemId: string,
   cantidad: number,
   usuarioNombre: string,
-  tomas?: TomaUbicacion[]
+  tomas?: TomaUbicacion[],
+  vencimiento?: VencimientoAtencion
 ): Promise<RqItem> {
+  // Convención sin_defaults (pgrst203): SIEMPRE se envían TODOS los
+  // parámetros — p_toma=null sin tomas; vencimiento null/false en las
+  // salidas directas desde Racks/Piso (RqSalidaConfirmador), que no piden
+  // fecha y se despachan normal (la RPC guarda la decisión tal cual).
   const args: Record<string, unknown> = {
     p_item_id: itemId,
     p_cantidad: cantidad,
     p_usuario: usuarioNombre,
+    p_toma: payloadRpcTomas(tomas),
+    p_fecha_vencimiento: vencimiento ? vencimiento.fecha : null,
+    p_sin_vencimiento: vencimiento ? vencimiento.sin : false,
   }
-  const pToma = payloadRpcTomas(tomas)
-  if (pToma) args.p_toma = pToma
   const { data, error } = await dataClient.rpc('rq_atender_item', args)
   if (!error && data) return mapItem(data as Record<string, unknown>)
 

@@ -25,7 +25,7 @@ import {
   type DatosReporte,
   type ReporteItem,
 } from '@/lib/rackly/atencion-reporte'
-import { exportarExcelAtencion } from '@/lib/rackly/atencion-excel'
+import { ExportarExcelDialog } from '@/components/rackly/atencion/ExportarExcelDialog'
 import { TableroExcelDialog } from '@/components/rackly/atencion/TableroExcelDialog'
 import { mensajeError } from '@/lib/rackly/errores'
 
@@ -75,7 +75,7 @@ function Kpi({ titulo, valor, pie, clase }: { titulo: string; valor: string | nu
 export function RqDashboard() {
   const [datos, setDatos] = useState<DatosReporte | null>(null)
   const [loading, setLoading] = useState(true)
-  const [exportando, setExportando] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const [tableroOpen, setTableroOpen] = useState(false)
   const [hora, setHora] = useState('')
   const genRef = useRef(0)
@@ -103,19 +103,6 @@ export function RqDashboard() {
   useEffect(() => {
     void cargar()
   }, [cargar])
-
-  async function exportar() {
-    setExportando(true)
-    try {
-      const nombre = await exportarExcelAtencion(datos ?? (await cargarReporteAtencion()))
-      toast.success(`Descargado: ${nombre}`)
-    } catch (err: unknown) {
-      const message = mensajeError(err)
-      toast.error('No se pudo exportar el Excel', { description: message })
-    } finally {
-      setExportando(false)
-    }
-  }
 
   if (loading && !datos) {
     return (
@@ -159,6 +146,7 @@ export function RqDashboard() {
     <div className="space-y-4">
       {/* Diálogo del TABLERO por línea (Excel) */}
       <TableroExcelDialog open={tableroOpen} onOpenChange={setTableroOpen} />
+      <ExportarExcelDialog open={exportOpen} onOpenChange={setExportOpen} />
 
       {/* Acciones */}
       <div className="flex flex-wrap items-center gap-2">
@@ -181,11 +169,10 @@ export function RqDashboard() {
           </Button>
           <Button
             size="sm"
-            onClick={() => void exportar()}
-            disabled={exportando}
+            onClick={() => setExportOpen(true)}
             className="gap-1.5 bg-gradient-to-r from-teal-500 to-cyan-600 text-white hover:from-teal-600 hover:to-cyan-700"
           >
-            {exportando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            <Download className="h-4 w-4" />
             Exportar Excel
           </Button>
         </div>

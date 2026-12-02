@@ -1682,3 +1682,19 @@ Work Log:
 
 Stage Summary:
 - Tablero con una fecha + T1/T2, formato exacto al modelo y data real garantizada (FK CASCADE + limpieza); backup en download/backup_tomas_huerfanas_rq_eliminada_2026-12-02.csv
+
+---
+Task ID: export-excel-rango-venc-unidades-20261202
+Agent: Main Agent
+Task: Exportar Excel con rango+turno · vencimientos por producto al Excel · unidades sin decimales
+
+Work Log:
+- 1.2 (error, imagen): el KPI UNIDADES mostraba 352210447.19680005 — suma float sin redondear (y «pedidas» también).
+- C: kpisAtencion redondea unidadesPedidas/unidadesAtendidas a entero (fuente única — arregla la tarjeta del dashboard y la hoja Dashboard del Excel).
+- A: nuevo ExportarExcelDialog (desde/hasta + T1/T2, default mes en curso) para el botón «Exportar Excel» del dashboard; nueva filtrarDatosReporte (pura, en atencion-reporte): RQs por fecha+turno (sistema, fallback hoja física) e ítems/tomas reducidos a esas RQs — las 5 hojas cuadran entre sí. Antes el botón bajaba TODO el histórico.
+- B: ReporteItem + filaAItem ahora traen fecha_vencimiento/sin_vencimiento (rq_atencion_items — lo capturado en la atención); hoja Materiales +2 columnas (F. vencimiento / Sin venc.) y Salidas +2 (F. venc. ítem / Sin venc., junto al del lote).
+- Suites: nueva test_atencion_export_filtro (filtro/coherencia/redondeo/vencimientos) en CON_STUB; test_atencion_reporte actualizado (15→17 y 18→20 columnas). Falsas alarmas corregidas: B2 1289 (rq4 SÍ entra en rango amplio).
+- Demo con data real 12-01→12-02 T1+T2: 67 RQs · 192 ítems (32 con vencimiento + 23 sin vencimiento) · 249 tomas · Dashboard 13,302,021 entero.
+
+Stage Summary:
+- Excel del reporte con rango de fechas + turno, vencimientos por producto incluidos, y unidades sin decimales; suites 67/67

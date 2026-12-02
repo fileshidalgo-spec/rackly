@@ -60,6 +60,11 @@ export type ReporteItem = {
   usuarioAtencion: string
   /** ISO al completar la atención ('' mientras queda pendiente). */
   atendidoEn: string
+  /** 2026-12-02: vencimiento capturado POR PRODUCTO en la atención
+   *  (fecha_vencimiento de rq_atencion_items; '' si no se registró). */
+  fechaVencimiento: string
+  /** Marca «Sin vencimiento» del producto (false = no aplica). */
+  sinVencimiento: boolean
 }
 
 export type ReporteToma = {
@@ -130,6 +135,8 @@ function filaAItem(r: Fila): ReporteItem {
     cantidadAtendida: num(r.cantidad_atendida),
     usuarioAtencion: str(r.usuario_atencion),
     atendidoEn: str(r.atendido_en),
+    fechaVencimiento: str(r.fecha_vencimiento),
+    sinVencimiento: r.sin_vencimiento === true,
   }
 }
 
@@ -270,6 +277,40 @@ export async function cargarReporteAtencion(
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// FILTRO POR RANGO + TURNO (Excel del reporte — pedido 2026-12-02)
+// ═══════════════════════════════════════════════════════════════════
+
+export type FiltroReporte = {
+  /** Fecha inicial (YYYY-MM-DD, día de la RQ). */
+  desde: string
+  /** Fecha final (YYYY-MM-DD, inclusive). */
+  hasta: string
+  /** Turnos incluidos (['T1'], ['T2'] o ambos). */
+  turnos: string[]
+}
+
+/**
+ * Recorta el reporte al RANGO de fechas de la RQ + TURNOS: las RQs quedan
+ * filtradas y los ítems/tomas se reducen a las de ESAS RQs — así las 5
+ * hojas del Excel permanecen COHERENTES entre sí (una salida cuya RQ no
+ * entra al filtro no aparece). Turno de la RQ: el del sistema y, si vino
+ * vacío (histórico), el de la hoja física (turnoRq). PURO.
+ */
+export function filtrarDatosReporte(datos: DatosReporte, filtro: FiltroReporte): DatosReporte {
+  const turnoDe = (r: ReporteRq): string => (r.turno || r.turnoRq).trim().toUpperCase()
+  const rqs = datos.rqs.filter(
+    (r) => r.fecha >= filtro.desde && r.fecha <= filtro.hasta && filtro.turnos.includes(turnoDe(r))
+  )
+  const ids = new Set(rqs.map((r) => r.id))
+  return {
+    rqs,
+    items: datos.items.filter((i) => ids.has(i.rqId)),
+    tomas: datos.tomas.filter((t) => ids.has(t.rqId)),
+    vencimientos: datos.vencimientos,
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // AGREGACIONES PURAS (dashboard + hoja resumen del Excel)
 // ═══════════════════════════════════════════════════════════════════
 
@@ -281,7 +322,9 @@ export type KpisAtencion = {
   /** Materiales (ítems) totales y atendidos (alcanzaron/superaron lo pedido). */
   materiales: number
   materialesAtendidos: number
-  /** Unidades pedidas y atendidas (suma de cantidades de ítems). */
+  /** Unidades pedidas y atendidas (suma de cantidades de ítems,
+   *  REDONDEADA a entero — pedido 2026-12-02: el dashboard muestra el
+   *  redondeo sin decimales; evita el ruido float 352210447.19680005). */
   unidadesPedidas: number
   unidadesAtendidas: number
   /** % de materiales completados (0-100, 1 decimal). */
@@ -290,8 +333,8 @@ export type KpisAtencion = {
 
 export function kpisAtencion(rqs: ReporteRq[], items: ReporteItem[]): KpisAtencion {
   const materialesAtendidos = items.filter((i) => i.cantidadAtendida >= i.cantidad && i.cantidad > 0).length
-  const unidadesPedidas = items.reduce((s, i) => s + i.cantidad, 0)
-  const unidadesAtendidas = items.reduce((s, i) => s + i.cantidadAtendida, 0)
+  const unidadesPedidas = Math.round(items.reduce((s, i) => s + i.cantidad, 0))
+  const unidadesAtendidas = Math.round(items.reduce((s, i) => s + i.cantidadAtendida, 0))
   return {
     totalRqs: rqs.length,
     pendientes: rqs.filter((r) => r.estado === 'Pendiente').length,

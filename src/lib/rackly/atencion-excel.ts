@@ -95,6 +95,9 @@ export function filasHojaMateriales(
       'Estado': pendiente === 0 ? 'Completo' : it.cantidadAtendida > 0 ? 'Parcial' : 'Pendiente',
       'Atendió': it.usuarioAtencion,
       'Atendido (fecha/hora)': fh(it.atendidoEn),
+      // 2026-12-02: vencimiento capturado por producto en la atención.
+      'F. vencimiento': it.fechaVencimiento,
+      'Sin venc.': it.sinVencimiento ? 'SÍ' : '',
     }
   })
 }
@@ -127,6 +130,10 @@ export function filasHojaSalidas(
       'Ubicación': t.ubicacion,
       'Lote': t.lote,
       'F. vencimiento': venc,
+      // 2026-12-02: vencimiento del PRODUCTO capturado en la atención (el
+      // de arriba es el del LOTE según movimientos; pueden diferir).
+      'F. venc. ítem': it?.fechaVencimiento ?? '',
+      'Sin venc.': it?.sinVencimiento ? 'SÍ' : '',
       'Saldo tras toma': t.saldoResultante === null ? '' : cant3(t.saldoResultante),
       'Atendió': t.usuarioNombre,
       // FIX 2026-11-12: el ledger traía turno VACÍO (309/309 filas — la RPC
@@ -374,7 +381,7 @@ export async function exportarExcelAtencion(datos: DatosReporte): Promise<string
   estilizarTabla(wsMat, XLSX, [
     { wch: 5 }, { wch: 14 }, { wch: 11 }, { wch: 10 }, { wch: 9 }, { wch: 26 },
     { wch: 10 }, { wch: 36 }, { wch: 7 }, { wch: 12 }, { wch: 13 }, { wch: 11 },
-    { wch: 10 }, { wch: 24 }, { wch: 19 },
+    { wch: 10 }, { wch: 24 }, { wch: 19 }, { wch: 13 }, { wch: 9 },
   ])
   XLSX.utils.book_append_sheet(wb, wsMat, 'Materiales')
 
@@ -386,6 +393,7 @@ export async function exportarExcelAtencion(datos: DatosReporte): Promise<string
     { wch: 5 }, { wch: 19 }, { wch: 14 }, { wch: 11 }, { wch: 10 }, { wch: 9 },
     { wch: 10 }, { wch: 36 }, { wch: 7 }, { wch: 10 }, { wch: 10 }, { wch: 12 },
     { wch: 16 }, { wch: 12 }, { wch: 13 }, { wch: 14 }, { wch: 24 }, { wch: 10 },
+    { wch: 13 }, { wch: 9 },
   ])
   XLSX.utils.book_append_sheet(wb, wsSal, 'Salidas (tomas)')
 

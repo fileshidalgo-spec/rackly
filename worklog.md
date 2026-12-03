@@ -1718,3 +1718,18 @@ Work Log:
 
 Stage Summary:
 - Reversa del ledger compensada + 58 drifts reparados + duplicados fusionados + TZ Lima + código muerto fuera; suites 67/67, auditoría BD verde
+
+---
+Task ID: incidente-tablero-negativo-20261203
+Agent: Main Agent
+Task: Tablero por línea mostraba cantidades negativas (2026-12-02 · T1)
+
+Work Log:
+- Causa: las 58 tomas compensatorias de la auditoría (creadas 02-12 ~18:00 Lima → T1) caían dentro de la ventana del tablero como negativos sin sus positivos fantasma (noviembre). El código de construirTablero es correcto (neto por día Lima + turno, diseño del ledger).
+- Clasificación SQL: los 53 negativos de la ventana eran 100% 'auditoria-sistema 2026-12-02' (−9,584,804.58); sin reversas de usuarios tras v11.
+- Análisis por ítem: el exceso del ledger es EXACTAMENTE el prefijo antiguo de tomas positivas (53/53) = los intentos revertidos.
+- Reparación: backup JSON + borrado de 115 tomas (62 fantasmas + 53 compensaciones) → ledger con solo atenciones reales; 5 compensaciones POSITIVAS (ítems que perdieron tomas con la limpieza de huérfanas) re-fechadas a su atención real (nov 1-5, turno correcto).
+- Verificación: drift=0 · 0 filas de auditoría en todo el 02-12 · nov cuadra neto=atendida (5206:2125, 55553:40, 48035:174.42, 50891:34, 56101:4000) · 02-12 T1 skus antes negativos: 13 tomas reales, neto +1,330,873.
+
+Stage Summary:
+- Ledger limpio: tablero/Revisar/Salidas reflejan solo atenciones reales por día+turno; sin cambios de código (fix de datos), no requiere redeploy

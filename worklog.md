@@ -1698,3 +1698,23 @@ Work Log:
 
 Stage Summary:
 - Excel del reporte con rango de fechas + turno, vencimientos por producto incluidos, y unidades sin decimales; suites 67/67
+
+---
+Task ID: auditoria-profunda-20261202
+Agent: Main Agent
+Task: Auditoría profunda completa (módulos, pestañas, código, BD, datos) + reparaciones
+
+Work Log:
+- Paso 8: GitHub (admin) / Cloudflare (active) / Supabase (ACTIVE_HEALTHY) ✓ 8/8.
+- Frontend (agente Explore): mapa completo de módulos/rutas; hallazgo ALTA: 8 copias locales de hoyISO() (TZ del dispositivo) vs hoyLimaISO() canónica sin usar → todas migradas a Lima; 0 console.log/TODO/any; todos los botones clave con toast+loading; esquema Supabase sin divergencias.
+- BD (32 tablas): RLS+policies ✓, 37 FKs sin huérfanos reales ✓, índices FK ✓, sin stocks negativos, movimientos tipos legítimos (ingreso/salida/traslado/devolucion).
+- 1.2-1/2 ERROR CRÍTICO: 58 ítems con cantidad_atendida ≠ suma de tomas (hasta 2×) — rq_revertir_item (reversa simple) NO compensaba el ledger → tomas fantasma en «Revisar», hoja Salidas del Excel y tablero.
+- 1.2-4 FIX: RPC rq_revertir_item v11 (toma negativa origen='reversa', mismo modelo invoker/json) + prueba transaccional con DO-assertions (atender 600 → revertir 150 → atendida=450=ledger ✓) + 58 tomas compensatorias históricas ('auditoria-sistema 2026-12-02') → invariant global drift=0.
+- Duplicados reales fusionados: RQ 0000007505 (2 registros, 6 ítems→1 RQ) y RQ 0000194187 (ítem 56746 doble) — con backups JSON; índice único parcial uq_rq_hoja_fisica (numero,fecha,linea,producto WHERE numero<>'') prevenido a nivel BD. Los otros 12 grupos multi-línea son por diseño.
+- RAL: sin ledger de tomas → el patrón fantasma NO se repite (verificado en ral_atender/revertir_item).
+- Frontend fixes: código muerto purgado con cierre transitivo (ui/toast-toaster-sonner-sheet-…+hooks muertos; FechaVencimientoField y use-hydrated/useRegistrosRealtime restaurados tras detectar que SÍ se usan — verificado con tsc); comentario de subirFotoRq honesto; catch silencioso de reversa ahora avisa con toast.
+- Overloads legacy detectados (rq_atender_item 4-arg, rep_registrar_ingreso 4-arg): sin llamadores activos, documentados para limpieza futura.
+- Verificación: tsc 0 · eslint 0 · suites 67/67 · auditoría BD final: 1 hallazgo [MEDIA] documentado como legítimo (ítems repetidos por hoja física con orden distinto).
+
+Stage Summary:
+- Reversa del ledger compensada + 58 drifts reparados + duplicados fusionados + TZ Lima + código muerto fuera; suites 67/67, auditoría BD verde

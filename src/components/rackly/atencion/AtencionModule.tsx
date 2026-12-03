@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { hoyLimaISO as hoyISO } from '@/lib/rackly/formato'
 import { useAuth } from '@/hooks/useAuth'
 import { useRegistrosRealtime, type MotivoRealtime } from '@/hooks/useRegistrosRealtime'
 import { puede } from '@/lib/rackly/permisos'
@@ -89,12 +90,6 @@ const ESTADO_CLASE: Record<string, string> = {
   Atendido: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 }
 
-function hoyISO(): string {
-  const d = new Date()
-  const mes = String(d.getMonth() + 1).padStart(2, '0')
-  const dia = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mes}-${dia}`
-}
 
 export function AtencionModule({
   onIrARacks,

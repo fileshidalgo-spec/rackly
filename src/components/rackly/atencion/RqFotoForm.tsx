@@ -36,7 +36,7 @@ import {
   type RqAtencion,
 } from '@/lib/rackly/rq-atencion'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
-import { aNumero } from '@/lib/rackly/formato'
+import {aNumero, hoyLimaISO as hoyISO} from '@/lib/rackly/formato'
 import { LINEAS_OPCIONES, normalizarLinea } from '@/lib/rackly/lineas'
 import {
   RecortarImagenDialog,
@@ -74,12 +74,6 @@ import {
 } from 'lucide-react'
 import { mensajeError } from '@/lib/rackly/errores'
 
-function hoyISO(): string {
-  const d = new Date()
-  const mes = String(d.getMonth() + 1).padStart(2, '0')
-  const dia = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mes}-${dia}`
-}
 
 /** Material editable del formulario de confirmación (cantidad como texto). */
 export type ItemRqForm = {

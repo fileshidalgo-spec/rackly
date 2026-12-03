@@ -1374,7 +1374,8 @@ export async function subirFotoRq(archivo: Blob, usuarioId: string): Promise<str
     body: archivo,
   })
   if (!res.ok) {
-    // Sin foto NO se bloquea el registro: la RQ vale aunque falle la imagen
+// NOTA: si Storage falla ESTA función LANZA (el llamador decide si el registro
+// de la RQ se bloquea o sigue sin foto).
     throw new Error(`Storage ${res.status}: ${(await res.text().catch(() => '')).slice(0, 140)}`)
   }
   return ruta

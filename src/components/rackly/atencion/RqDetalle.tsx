@@ -467,6 +467,7 @@ export function RqDetalle({
       setLotesPuente(lotes)
     } catch {
       setLotesPuente([])
+      toast.warning('No se pudieron consultar los lotes del puente; la reversa seguirá sin ese detalle.')
     }
   }
 

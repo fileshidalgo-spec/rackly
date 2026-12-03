@@ -28,6 +28,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { hoyLimaISO as hoyISO } from '@/lib/rackly/formato'
 import { useAuth } from '@/hooks/useAuth'
 import {
   buscarCatalogo,
@@ -101,12 +102,6 @@ import {
 } from 'lucide-react'
 import { mensajeError, codigoControladoDe, ERR_CANCELADO, ERR_DUPLICADO } from '@/lib/rackly/errores'
 
-function hoyISO(): string {
-  const d = new Date()
-  const mes = String(d.getMonth() + 1).padStart(2, '0')
-  const dia = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mes}-${dia}`
-}
 
 /** Material editable del formulario de confirmación (cantidad como texto). */
 type ItemDevo = {

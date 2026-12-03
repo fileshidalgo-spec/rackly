@@ -20,6 +20,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { hoyLimaISO as hoyISO } from '@/lib/rackly/formato'
 import { toast } from 'sonner'
 import { BarChart3, FileSpreadsheet, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -37,12 +38,6 @@ import { construirTablero } from '@/lib/rackly/atencion-tablero'
 import { exportarExcelTablero } from '@/lib/rackly/atencion-excel'
 import { mensajeError } from '@/lib/rackly/errores'
 
-function hoyISO(): string {
-  const d = new Date()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
 
 export function TableroExcelDialog({
   open,

@@ -19,7 +19,7 @@ import { puedeEditarLotePerfil, construirOpcionesLote, calcularAjusteCantidad } 
 // aNumero — parseFloat truncaba "80,5" a 80 (ingreso por QR, traslado,
 // salida, stock inicial): se transfería MENOS sin ningún aviso. aNumero
 // entiende coma decimal y miles; los pattern `|| 0` ya normalizan NaN.
-import { aNumero } from '@/lib/rackly/formato'
+import {aNumero, hoyLimaISO as hoyISO} from '@/lib/rackly/formato'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
 import { mensajeError } from '@/lib/rackly/errores'
 import {
@@ -98,12 +98,6 @@ function diasParaVencer(fVencimiento: string | undefined): number | null {
 // (Lima). toISOString() es UTC: entre 19:00–23:59 de Lima (UTC-5) devolvía
 // "mañana" y los lotes que vencen HOY se pintaban vencidos con un día de
 // adelanto (además, inconsistente con diasParaVencer, que usa hora local).
-function hoyISO(): string {
-  const d = new Date()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}-${mm}-${dd}`
-}
 
 // Detecta códigos duplicados (mismo artículo con distintas fechas de vencimiento)
 function codigosConMultiplesLotes(stock: StockEnUbicacion[]): Set<string> {
@@ -1160,7 +1154,7 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
       }
       const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new()
       // FIX auditoría 2026-10-21 (P3): toISOString() es UTC — entre 19:00-23:59
-      // de Lima el archivo se nombraba con la fecha de "mañana". hoyISO() usa hora local.
+      // de Lima el archivo se nombraba con la fecha de "mañana". hoyISO() usa America/Lima (formato.ts).
       XLSX.utils.book_append_sheet(wb, ws, 'Ocupación'); XLSX.writeFile(wb, `RACKLY_Ocupacion_${hoyISO()}.xlsx`); toast.success('Exportado')
     } catch (err: unknown) { toast.error('Error exportando', { description: extractError(err) }) } finally { setBusyExport(false) }
   }

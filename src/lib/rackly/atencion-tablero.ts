@@ -26,6 +26,14 @@
  *              históricos sin mapeo aparecen tal cual, nunca se inventan.
  *              PRODUCTO vacío en RQ de materiales auxiliares muestra
  *              «MATERIALES AUXILIARES» (como la presentación actual).
+ *   · BIG MAGIC (pedido gerencia 2026-12-04): SOLO entran tomas de
+ *              artículos CONFIRMADOS en Big Magic — el «check» por artículo
+ *              atendido (rq_atencion_items.big_magic_at NOT NULL, que el
+ *              almacén marca al registrar el movimiento en el ERP). Una
+ *              atención sin check aún no existe para Big Magic y NO se
+ *              informa a gerencia; así el tablero siempre cuadra con el
+ *              ERP. Una reversa TOTAL limpia el check (v12 de
+ *              rq_revertir_item) para que ledger y check no diverjan.
  *
  * PURO (sin red): testeable con esbuild+node. Solo el Excel toca el
  * navegador (exportarExcelTablero en atencion-excel.ts).
@@ -145,11 +153,17 @@ export function construirTablero(
     if (!dia || dia < filtro.desde || dia > filtro.hasta) continue
     if (!filtro.turnos.includes(turnoDeToma(t))) continue
 
+    // Gate BIG MAGIC (pedido gerencia 2026-12-04): solo artículos con el
+    // check de confirmación (big_magic_at). Una toma huérfana (ítem ya no
+    // existe) tampoco se informa: no se puede confirmar.
+    const it = item.get(t.itemId)
+    if (!it || !it.bigMagicAt) continue
+
     const h = rq.get(t.rqId)
     const linea = h ? lineaParaAgrupar(h.linea) : '(sin RQ)'
     const producto = h ? productoDeRq(h, linea) : '(sin RQ)'
     const sku = t.codigo.trim().toUpperCase()
-    const desc = item.get(t.itemId)?.descripcion?.trim() ?? ''
+    const desc = it.descripcion.trim()
 
     const k = `${linea}\u0001${sku}`
     let a = acc.get(k)

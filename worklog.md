@@ -1733,3 +1733,20 @@ Work Log:
 
 Stage Summary:
 - Ledger limpio: tablero/Revisar/Salidas reflejan solo atenciones reales por día+turno; sin cambios de código (fix de datos), no requiere redeploy
+
+---
+Task ID: tablero-solo-big-magic-20261204
+Agent: Main Agent
+Task: Tablero por línea SOLO con movimientos confirmados en Big Magic (check por artículo)
+
+Work Log:
+- Descubrimiento: rq_atencion_items.big_magic_at/big_magic_por (298 ítems marcados por Germán/Kevin desde 02-12 vía la UI existente) existían pero el tablero los ignoraba.
+- Gate en construirTablero: SOLO tomas de ítems con big_magic_at NOT NULL (una toma huérfana tampoco se informa). ReporteItem gana bigMagicAt/bigMagicPor (el loader ya traía las columnas con select('*') — costo cero).
+- rq_revertir_item v12 (migración 20261204_rq_revertir_big_magic_v12.sql, aplicada): reversa TOTAL limpia el check (el movimiento confirmado desaparece); parcial lo conserva.
+- Dialog del tablero: nota «solo artículos con check de confirmación en BIG MAGIC».
+- Suite test_lineas_tablero: fixtures confirmados + B26-B30 (exclusión sin check, huérfana, tomasEnRango, rango ampliado).
+- Salud BD: 6 tomas huérfanas (3 pares neto-0 de ítems borrados) purgadas con backup JSON; duplicados de RQ: 0 reales (índice único uq_rq_hoja_fisica previene; los 19 números repetidos son fechas/líneas legítimas distintas); drift=0 · 2609 tomas.
+- Repo: el clon local era la rama backup/agosto-ocupacion (commit huérfano de OTRO proyecto); reconciliado a main=a5c3972.
+
+Stage Summary:
+- Tablero para gerencia = solo lo confirmado en Big Magic: 02-12 T1 muestra 59 skus positivos y excluye 1 toma sin check (55630 · 259,070); suites 67/67 · tsc 0 · eslint 0 · build OK

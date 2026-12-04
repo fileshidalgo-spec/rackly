@@ -65,6 +65,12 @@ export type ReporteItem = {
   fechaVencimiento: string
   /** Marca «Sin vencimiento» del producto (false = no aplica). */
   sinVencimiento: boolean
+  /** 2026-12-04 · Confirmación del movimiento en BIG MAGIC — el «check»
+   *  por artículo atendido (big_magic_at del ítem; '' = aún sin confirmar).
+   *  El tablero para gerencia SOLO informa movimientos confirmados. */
+  bigMagicAt: string
+  /** Quién confirmó en Big Magic ('' = aún sin confirmar). */
+  bigMagicPor: string
 }
 
 export type ReporteToma = {
@@ -137,6 +143,8 @@ function filaAItem(r: Fila): ReporteItem {
     atendidoEn: str(r.atendido_en),
     fechaVencimiento: str(r.fecha_vencimiento),
     sinVencimiento: r.sin_vencimiento === true,
+    bigMagicAt: str(r.big_magic_at),
+    bigMagicPor: str(r.big_magic_por),
   }
 }
 

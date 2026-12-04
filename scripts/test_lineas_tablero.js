@@ -107,9 +107,11 @@ const rqs = [
   { id: 'rq-3', fecha: '2026-11-10', numeroRq: '0000190003', ordenProduccion: 'OP-2', productoCodigo: '', productoDescripcion: 'VOLT ORIGINAL', turno: 'T2', turnoRq: 'T2', linea: 'LINEA 2', solicitante: 'U', estado: 'Atendido', notas: '', usuarioNombre: 'U', createdAt: '2026-11-10T18:00:00Z' },
 ]
 const items = [
-  { id: 'it-1', rqId: 'rq-1', orden: 0, codigo: '118', descripcion: 'ÁCIDO CÍTRICO', unidad: 'KG', cantidad: 10, cantidadAtendida: 10, usuarioAtencion: 'U', atendidoEn: '' },
-  { id: 'it-2', rqId: 'rq-2', orden: 0, codigo: 'AC-101', descripcion: 'ALCALINO LIMPIEZA AC-101', unidad: 'UN', cantidad: 2, cantidadAtendida: 0, usuarioAtencion: '', atendidoEn: '' },
-  { id: 'it-3', rqId: 'rq-3', orden: 0, codigo: '118', descripcion: 'ÁCIDO CÍTRICO', unidad: 'KG', cantidad: 7, cantidadAtendida: 7, usuarioAtencion: 'U', atendidoEn: '' },
+  { id: 'it-1', rqId: 'rq-1', orden: 0, codigo: '118', descripcion: 'ÁCIDO CÍTRICO', unidad: 'KG', cantidad: 10, cantidadAtendida: 10, usuarioAtencion: 'U', atendidoEn: '', bigMagicAt: '2026-11-10T14:00:00Z', bigMagicPor: 'Germán' },
+  { id: 'it-2', rqId: 'rq-2', orden: 0, codigo: 'AC-101', descripcion: 'ALCALINO LIMPIEZA AC-101', unidad: 'UN', cantidad: 2, cantidadAtendida: 0, usuarioAtencion: '', atendidoEn: '', bigMagicAt: '2026-11-10T14:00:00Z', bigMagicPor: 'Germán' },
+  { id: 'it-3', rqId: 'rq-3', orden: 0, codigo: '118', descripcion: 'ÁCIDO CÍTRICO', unidad: 'KG', cantidad: 7, cantidadAtendida: 7, usuarioAtencion: 'U', atendidoEn: '', bigMagicAt: '2026-11-10T19:00:00Z', bigMagicPor: 'Kevin' },
+  // SIN check de Big Magic (bigMagicAt vacío) → el tablero NO lo informa
+  { id: 'it-4', rqId: 'rq-2', orden: 1, codigo: 'AC-999', descripcion: 'PENDIENTE DE CONFIRMAR EN BIG MAGIC', unidad: 'UN', cantidad: 50, cantidadAtendida: 50, usuarioAtencion: 'U', atendidoEn: '', bigMagicAt: '', bigMagicPor: '' },
 ]
 const tomas = [
   // rq-1 / Línea 2 / SPORADE: 3 salidas + 1 reversa → neto 5+5+5-5 = 10
@@ -123,6 +125,10 @@ const tomas = [
   { ...tomaDe('2026-11-11T01:30:00Z'), rqId: 'rq-2', itemId: 'it-2', codigo: 'AC-101', cantidad: 2 },
   // FUERA de rango (día 11) — no entra con filtro día 10
   { ...tomaDe('2026-11-11T12:30:00Z'), rqId: 'rq-1', itemId: 'it-1', cantidad: 99 },
+  // SIN check BM (T1 día 10, cantidad 50) → EXCLUIDA del tablero
+  { ...tomaDe('2026-11-10T16:30:00Z'), rqId: 'rq-2', itemId: 'it-4', codigo: 'AC-999', cantidad: 50 },
+  // ÍTEM inexistente (huérfana) → EXCLUIDA (no se puede confirmar)
+  { ...tomaDe('2026-11-10T17:30:00Z'), rqId: 'rq-1', itemId: 'it-fantasma', codigo: '000', cantidad: 77 },
 ]
 const datos = { rqs, items, tomas, vencimientos: new Map() }
 
@@ -155,7 +161,22 @@ const tRqBorrada = construirTablero(
   { rqs, items, tomas: [{ ...tomaDe('2026-11-10T15:00:00Z'), rqId: 'rq-eliminada' }], vencimientos: new Map() },
   { desde: '2026-11-10', hasta: '2026-11-10', turnos: ['T1'] }
 )
-check('B25 · RQ eliminada → grupo (sin RQ)', tRqBorrada.filas.some((f) => f.linea === '(sin RQ)'))
+check('B25 · RQ eliminada → grupo (sin RQ) — su ítem (it-1) SÍ está confirmado',
+  tRqBorrada.filas.some((f) => f.linea === '(sin RQ)'))
+
+// ── B.3 Gate BIG MAGIC (pedido gerencia 2026-12-04) ───────────────────
+// El tablero SOLO informa tomas de artículos con el check de confirmación
+// (big_magic_at NOT NULL) — lo no confirmado no existe para el ERP.
+check('B26 · excluye el artículo SIN check de Big Magic (AC-999, 50 UN)',
+  !t.filas.some((f) => f.sku === 'AC-999'))
+check('B27 · excluye la toma huérfana (ítem inexistente, 77 UN)',
+  !t.filas.some((f) => f.sku === '000'))
+check('B28 · tomasEnRango cuenta SOLO confirmadas = 6 (ni AC-999 ni huérfana)',
+  t.tomasEnRango === 6)
+check('B29 · totalGeneral = 19 (sin los no confirmados)', t.totalGeneral === 19)
+const tBmRango = construirTablero(datos, { desde: '2026-11-09', hasta: '2026-11-11', turnos: ['T1', 'T2'] })
+check('B30 · rango ampliado con el gate: sku 118 = 116 (10 SPORADE + 99 día 11 + 7 VOLT)',
+  tBmRango.filas.some((f) => f.linea === 'Línea 2' && f.sku === '118' && f.cantidad === 116))
 
 console.log(`— lineas+tablero: ${ok} checks —`)
 if (process.exitCode) process.exit(1)

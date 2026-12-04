@@ -102,7 +102,8 @@ export function TableroExcelDialog({
             Excel EXACTO a tu tabla dinámica: LINEA · PRODUCTO · CODIGO ·
             DESCRIPCIÓN · CANTIDAD con los grupos combinados — el mismo
             código se suma en UNA fila por línea (salidas netas del almacén,
-            reversas descontadas), sin total general.
+            reversas descontadas), sin total general. Solo incluye los
+            artículos con check de confirmación en BIG MAGIC.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -142,7 +143,9 @@ export function TableroExcelDialog({
             Filtra por la FECHA de la SALIDA a la línea y por el TURNO de esa
             salida (regla del almacén, hora Lima). Las líneas se agrupan con
             la lista oficial (Línea 1–20 · Materiales auxiliares · Jarabe);
-            los datos son el NETO real del ledger (reversas descontadas).
+            los datos son el NETO real del ledger (reversas descontadas) y
+            SOLO los artículos confirmados en Big Magic (check por artículo):
+            lo que se informa a gerencia cuadra con el ERP.
           </p>
         </div>
         <DialogFooter className="gap-2 sm:gap-0">

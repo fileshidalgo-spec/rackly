@@ -843,6 +843,8 @@ export type TomaLedger = {
   usuarioNombre: string
   fecha: string
   lote: string
+  /** T1/T2 del turno registrado por el trigger ('' = históricos previos al FIX 2026-11-12: derivar de la hora). */
+  turno: string
 }
 
 /** Agrupación por posición para la vista «Revisar». */
@@ -893,7 +895,37 @@ export async function listarTomasDeItem(itemId: string): Promise<TomaLedger[]> {
     usuarioNombre: str(r.usuario_nombre),
     fecha: str(r.creado_en),
     lote: str(r.lote),
+    turno: str(r.turno),
   }))
+}
+
+/**
+ * Conteo de tomas del ledger POR ITEM — etiqueta «Ver atenciones (N)» del
+ * desglosable en RqDetalle. PURO (testeable sin red): el llamador trae las
+ * filas `item_id` de rq_atencion_tomas filtradas por rq_id.
+ */
+export function contarTomasPorItemFilas(
+  filas: { item_id: string | null | undefined }[]
+): Map<string, number> {
+  const conteo = new Map<string, number>()
+  for (const f of filas) {
+    const id = (f.item_id ?? '').trim()
+    if (!id) continue
+    conteo.set(id, (conteo.get(id) ?? 0) + 1)
+  }
+  return conteo
+}
+
+/** Conteo real contra el ledger para todos los materiales de una RQ. */
+export async function contarTomasPorItem(rqId: string): Promise<Map<string, number>> {
+  if (!rqId.trim()) return new Map()
+  const { data, error } = await dataClient
+    .from('rq_atencion_tomas')
+    .select('item_id')
+    .eq('rq_id', rqId)
+    .limit(2000)
+  if (error) throw error
+  return contarTomasPorItemFilas((data ?? []) as { item_id: string | null }[])
 }
 
 /**

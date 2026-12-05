@@ -25,7 +25,7 @@
  * Móvil: tarjetas por material (sin scroll horizontal anidado).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useRegistrosRealtime } from '@/hooks/useRegistrosRealtime'
 import { puedeEditarSolicitudes, puedeMarcarBigMagic } from '@/lib/rackly/permisos'
@@ -38,8 +38,11 @@ import {
   marcarRqBigMagic,
   marcarRqItemBigMagic,
   estadoBigMagicRq,
+  contarTomasPorItem,
+  listarTomasDeItem,
   type RqAtencion,
   type RqItem,
+  type TomaLedger,
   type VencimientoAtencion,
   type RqEdicionLog,
   type ResultadoEdicionRq,
@@ -48,6 +51,7 @@ import type { PisoTargetPosicion } from '@/lib/piso/navegacion'
 import { guardarContextoSalidaRq } from '@/lib/rackly/rq-contexto-salida'
 import { RqUbicacionesDialog } from '@/components/rackly/atencion/RqUbicacionesDialog'
 import { RqRevisarDialog } from '@/components/rackly/atencion/RqRevisarDialog'
+import { RqDesgloseAtenciones } from '@/components/rackly/atencion/RqDesgloseAtenciones'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -77,6 +81,8 @@ import {
   History,
   ClipboardCheck,
   CalendarOff,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
 import { RqAtenderQrWizard } from '@/components/rackly/atencion/RqAtenderQrWizard'
 import { RqEditarDialog } from '@/components/rackly/atencion/RqEditarDialog'
@@ -279,6 +285,61 @@ export function RqDetalle({
   /** Editor supervisado de la RQ (Task 26). */
   const [editarAbierto, setEditarAbierto] = useState(false)
 
+  /** Desglosable «Ver atenciones»: ítem abierto (uno a la vez) + cache de filas. */
+  const [desgloseItem, setDesgloseItem] = useState<string | null>(null)
+  const [tomasPorItem, setTomasPorItem] = useState<Record<string, TomaLedger[]>>({})
+  const [tomasCargando, setTomasCargando] = useState(false)
+  const [conteoTomas, setConteoTomas] = useState<Record<string, number>>({})
+  /** Ref del ítem con el desglosable abierto (lo lee cargar() sin depender del state). */
+  const desgloseRef = useRef<string | null>(null)
+  useEffect(() => {
+    desgloseRef.current = desgloseItem
+  }, [desgloseItem])
+
+  /**
+   * Refresca el desglosable: conteo del ledger para TODOS los materiales
+   * (etiqueta «Ver atenciones (N)») y, si se pide, las filas de un ítem.
+   * El realtime/poll de la pantalla pasa por aquí tras cada cargar().
+   */
+  const refrescarDesglose = useCallback(
+    async (itemId?: string) => {
+      try {
+        const conteo = await contarTomasPorItem(rqId)
+        setConteoTomas(Object.fromEntries(conteo))
+        if (itemId) {
+          const tomas = await listarTomasDeItem(itemId)
+          setTomasPorItem((prev) => ({ ...prev, [itemId]: tomas }))
+        }
+      } catch {
+        // El desglosable es informativo: un fallo de red no debe bloquear la pantalla.
+      }
+    },
+    [rqId]
+  )
+
+  /** Abre/cierra el desglosable de un material (carga on demand + cache). */
+  const alternarDesglose = useCallback(
+    async (itemId: string) => {
+      if (desgloseItem === itemId) {
+        setDesgloseItem(null)
+        return
+      }
+      setDesgloseItem(itemId)
+      if (!tomasPorItem[itemId]) {
+        setTomasCargando(true)
+        try {
+          const tomas = await listarTomasDeItem(itemId)
+          setTomasPorItem((prev) => ({ ...prev, [itemId]: tomas }))
+        } catch {
+          toast.error('No se pudo cargar el desglose de atenciones')
+        } finally {
+          setTomasCargando(false)
+        }
+      }
+    },
+    [desgloseItem, tomasPorItem]
+  )
+
   const genRef = useRef(0)
   const savingRef = useRef(false)
 
@@ -290,6 +351,9 @@ export function RqDetalle({
       setRq(rqNueva)
       setItems(itemsNuevos)
       setError('')
+      // Desglosable: conteo actualizado del ledger + filas del ítem abierto
+      // (otro usuario atendiendo en vivo se refleja en el desglose también).
+      void refrescarDesglose(desgloseRef.current ?? undefined)
       // Precarga la cantidad PENDIENTE como propuesta de atención
       setCantidades((prev) => {
         const next = { ...prev }
@@ -305,7 +369,7 @@ export function RqDetalle({
     } finally {
       if (gen === genRef.current) setLoading(false)
     }
-  }, [rqId])
+  }, [rqId, refrescarDesglose])
 
   useEffect(() => {
     void cargar()
@@ -386,6 +450,8 @@ export function RqDetalle({
       if (completo) {
         setExcedenteAbierto((prev) => ({ ...prev, [actualizado.id]: false }))
       }
+      // Desglosable: la nueva toma aparece al instante (conteo + filas).
+      void refrescarDesglose(actualizado.id)
     } catch (err: unknown) {
       const message = mensajeError(err)
       toast.error('No se pudo atender', { description: message })
@@ -407,6 +473,8 @@ export function RqDetalle({
       setItems((prev) => prev.map((it) => (it.id === actualizado.id ? actualizado : it)))
       setCantidades((prev) => ({ ...prev, [actualizado.id]: String(pendienteDeItem(actualizado) || '') }))
       toast.success(`Revertido: ${fmt(conf.cantidad)} ${conf.item.unidad}`.trim())
+      // Desglosable: la reversa aparece como fila negativa al instante.
+      void refrescarDesglose(actualizado.id)
     } catch (err: unknown) {
       const message = mensajeError(err)
       toast.error('No se pudo revertir', { description: message })
@@ -449,6 +517,8 @@ export function RqDetalle({
       }
       setConfirmarRevertir(null)
       void cargar()
+      // Desglosable: la reversa con origen escribe tomas negativas.
+      void refrescarDesglose(conf.item.id)
     } catch (err: unknown) {
       toast.error('No se pudo revertir con origen', {
         description: mensajeError(err),
@@ -672,7 +742,8 @@ export function RqDetalle({
               const estado = estadoDeItem(it)
               const atendiendo = savingId === it.id
               return (
-                <tr key={it.id} className={`border-t ${estado === 'Atendido' ? 'bg-emerald-50/40' : ''}`}>
+                <Fragment key={it.id}>
+                <tr className={`border-t ${estado === 'Atendido' ? 'bg-emerald-50/40' : ''}`}>
                   <td className="px-3 py-2">
                     <span className="font-mono font-semibold text-indigo-700">{it.codigo}</span>
                   </td>
@@ -709,6 +780,18 @@ export function RqDetalle({
                         </span>
                       )}
                     </div>
+                    {/* Desglosable SOLO LECTURA: cada atención del ledger con su fecha */}
+                    {conteoTomas[it.id] > 0 && (
+                      <button
+                        type="button"
+                        className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-teal-600"
+                        onClick={() => void alternarDesglose(it.id)}
+                        title="Cada atención de este material: fecha, hora, cantidad, usuario y turno"
+                      >
+                        {desgloseItem === it.id ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                        Ver atenciones ({conteoTomas[it.id]})
+                      </button>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-right font-bold text-slate-800">
                     {fmt(it.cantidad)} <span className="text-[10px] font-normal text-slate-400">{it.unidad}</span>
@@ -875,6 +958,17 @@ export function RqDetalle({
                     </Button>
                   </td>
                 </tr>
+                {desgloseItem === it.id && (
+                  <tr className="border-t-0">
+                    <td colSpan={7} className="px-3 pb-3 bg-slate-50/60">
+                      <RqDesgloseAtenciones
+                        tomas={tomasPorItem[it.id] ?? null}
+                        cargando={tomasCargando && !tomasPorItem[it.id]}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               )
             })}
           </tbody>
@@ -1100,6 +1194,26 @@ export function RqDetalle({
                   <ClipboardCheck className="h-4 w-4 shrink-0" /> Revisar
                 </Button>
               </div>
+              {/* Desglosable SOLO LECTURA: cada atención del ledger con su fecha */}
+              {conteoTomas[it.id] > 0 && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-teal-600"
+                  onClick={() => void alternarDesglose(it.id)}
+                  title="Cada atención de este material: fecha, hora, cantidad, usuario y turno"
+                >
+                  {desgloseItem === it.id ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  Ver atenciones ({conteoTomas[it.id]})
+                </button>
+              )}
+              {desgloseItem === it.id && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-2">
+                  <RqDesgloseAtenciones
+                    tomas={tomasPorItem[it.id] ?? null}
+                    cargando={tomasCargando && !tomasPorItem[it.id]}
+                  />
+                </div>
+              )}
             </div>
           )
         })}

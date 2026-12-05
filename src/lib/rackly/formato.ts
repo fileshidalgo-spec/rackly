@@ -78,3 +78,27 @@ export function hoyLimaISO(): string {
     year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(new Date()) // en-CA → YYYY-MM-DD
 }
+
+/**
+ * Fecha y HORA de un instante SIEMPRE en America/Lima, separadas —
+ * desglosable de atenciones por artículo y hoja «Movimiento por artículo»
+ * del Excel (el resto del reporte usa fh() con locale del dispositivo;
+ * aquí la hora del almacén manda, igual que hoyLimaISO/hoyISO).
+ *   fechaHoraLima('2026-12-05T04:30:00Z') → { fecha: '04/12/2026', hora: '23:30' }
+ * (UTC−5: tras medianoche UTC el día en Lima aún es el anterior).
+ */
+export function fechaHoraLima(iso: string): { fecha: string; hora: string } {
+  if (!iso) return { fecha: '', hora: '' }
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return { fecha: '', hora: '' }
+  const fecha = new Intl.DateTimeFormat('es-PE', {
+    timeZone: 'America/Lima',
+    day: '2-digit', month: '2-digit', year: 'numeric',
+  }).format(d)
+  // hourCycle h23: sin él, medianoche Lima puede salir «24:00» en algunos motores.
+  const hora = new Intl.DateTimeFormat('es-PE', {
+    timeZone: 'America/Lima',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(d)
+  return { fecha, hora }
+}

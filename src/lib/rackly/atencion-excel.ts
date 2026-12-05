@@ -29,6 +29,7 @@ import type { DatosReporte, ReporteRq, ReporteItem, ReporteToma, KpisAtencion, S
 import { kpisAtencion, resumenPorArticulo, serieRqsPorDia, serieRqsPorLinea, topArticulosAtendidos } from '@/lib/rackly/atencion-reporte'
 import type { FilaTablero } from '@/lib/rackly/atencion-tablero'
 import { turnoDeToma } from '@/lib/rackly/atencion-tablero'
+import { fechaHoraLima } from '@/lib/rackly/formato'
 
 type Celda = { s?: Record<string, unknown>; t?: string; v?: unknown   /** Formato numérico de la celda (xlsx-js-style), p. ej. «#,##0». */
   z?: string
@@ -145,6 +146,50 @@ export function filasHojaSalidas(
   })
 }
 
+/**
+ * Hoja «Movimiento por artículo» (2026-12-05): el desglose del desglosable
+ * en papel — CADA atención de cada artículo con su fecha y hora Lima,
+ * agrupado por RQ y artículo, cronológico dentro de cada uno. La reversa va
+ * con cantidad negativa y Tipo REVERSA (mismo criterio que Salidas (tomas)).
+ * PURO: json_to_sheet la consume directo; no toca las hojas existentes.
+ */
+export function filasHojaMovimiento(
+  rqs: ReporteRq[],
+  items: ReporteItem[],
+  tomas: ReporteToma[]
+): Record<string, string | number>[] {
+  const rq = new Map(rqs.map((r) => [r.id, r]))
+  const item = new Map(items.map((it) => [it.id, it]))
+  const ordenadas = [...tomas].sort((a, b) => {
+    const ra = rq.get(a.rqId)?.numeroRq ?? ''
+    const rb = rq.get(b.rqId)?.numeroRq ?? ''
+    if (ra !== rb) return ra < rb ? -1 : 1
+    if (a.codigo !== b.codigo) return a.codigo < b.codigo ? -1 : 1
+    return a.creadoEn < b.creadoEn ? -1 : a.creadoEn > b.creadoEn ? 1 : 0
+  })
+  return ordenadas.map((t, i) => {
+    const h = rq.get(t.rqId)
+    const it = item.get(t.itemId)
+    const { fecha, hora } = fechaHoraLima(t.creadoEn)
+    return {
+      'Nº': i + 1,
+      'Nº RQ': h?.numeroRq ?? '',
+      'Línea': h?.linea ?? '',
+      'Código': t.codigo,
+      'Descripción': it?.descripcion ?? '',
+      'Und': it?.unidad ?? '',
+      'Fecha': fecha,
+      'Hora': hora,
+      'Tipo': t.origen === 'reversa' ? 'REVERSA' : 'Salida',
+      'Cantidad': cant3(t.cantidad),
+      'Atendió': t.usuarioNombre,
+      'Origen': t.origen,
+      'Ubicación': t.ubicacion,
+      'Turno salida': turnoDeToma(t),
+    }
+  })
+}
+
 export function filasHojaResumen(resumen: ResumenArticulo[]): Record<string, string | number>[] {
   return resumen.map((r, i) => ({
     'Nº': i + 1,
@@ -161,7 +206,6 @@ export function filasHojaResumen(resumen: ResumenArticulo[]): Record<string, str
     'Usuarios': r.usuarios.join(', '),
   }))
 }
-
 // ═══════════════════════════════════════════════════════════════════
 // HOJA DASHBOARD (bloques KPI + por día + por línea + top artículos)
 // ═══════════════════════════════════════════════════════════════════
@@ -396,6 +440,15 @@ export async function exportarExcelAtencion(datos: DatosReporte): Promise<string
     { wch: 13 }, { wch: 9 },
   ])
   XLSX.utils.book_append_sheet(wb, wsSal, 'Salidas (tomas)')
+
+  // ── Hoja 3b: Movimiento por artículo (desglose de cada atención) ──
+  const wsMov = XLSX.utils.json_to_sheet(filasHojaMovimiento(datos.rqs, datos.items, datos.tomas))
+  estilizarTabla(wsMov, XLSX, [
+    { wch: 5 }, { wch: 14 }, { wch: 11 }, { wch: 11 }, { wch: 36 }, { wch: 7 },
+    { wch: 11 }, { wch: 8 }, { wch: 10 }, { wch: 12 }, { wch: 24 }, { wch: 10 },
+    { wch: 16 }, { wch: 9 },
+  ])
+  XLSX.utils.book_append_sheet(wb, wsMov, 'Movimiento por artículo')
 
   // ── Hoja 4: Resumen por artículo ──
   const wsRes = XLSX.utils.json_to_sheet(filasHojaResumen(resumen))

@@ -108,3 +108,126 @@ export function lineaParaAgrupar(valor: string): string {
   if (!t) return '(sin línea)'
   return normalizarLinea(t) || t
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// FILTRO POR LÍNEA (2026-12-05 — panel Atención, lista unificada)
+// ═══════════════════════════════════════════════════════════════════
+
+/** Etiqueta del grupo «RQ sin línea» (7 históricas con columna vacía). */
+export const LINEA_SIN_VALOR = '(sin línea)' as const
+
+/**
+ * Grupos históricos que normalizarLinea NO puede mapear (áreas reales del
+ * almacén, auditadas en la BD el 2026-12-05): etiqueta propia con acentos,
+ * singular/plural y mayúscula/minúscula unificados.
+ */
+const GRUPOS_HISTORICOS: [RegExp, string][] = [
+  [/^TANQUES? DE ISOTONICAS$/i, 'Tanques de isotónicas'],
+  [/^TANQUES? DE NECTAR$/i, 'Tanques de néctar'],
+  [/^TANQUES? DE AZUCAR LIQUIDA$/i, 'Tanques de azúcar líquida'],
+  [/^SALA DE AZUCAR$/i, 'Sala de azúcar'],
+]
+
+/**
+ * Limpia la basura de OCR alrededor de una línea y devuelve la CLAVE de
+ * grupo del filtro. Es la función que hace que «Línea 13» incluya también
+ * «LINEA 13», «LINEL 13», «LINE 13», «LINEA L13», «2% LINEAL 13»… sin
+ * tocar datos: el agrupado es SOLO de presentación/filtro.
+ *
+ * Si tras la limpieza no hay match confiable devuelve el valor limpio tal
+ * cual (convención lineaParaAgrupar: los históricos sin mapeo NO se
+ * re-etiquetan — nunca se adivina una línea equivocada).
+ */
+export function claveLineaFiltro(valor: string): string {
+  const original = (valor ?? '').trim()
+  if (!original) return LINEA_SIN_VALOR
+  if (esLineaCanonica(original)) return original
+
+  let t = original
+    // Anotaciones entre paréntesis/corchetes al final («(SIDEL NUEVA)»,
+    // «(INDONESIA)», «(HF)», «(GSPAK]») — decoración de la hoja física.
+    .replace(/\s*[([{]\s*[A-ZÁÉÍÓÚÜÑ .\-]{2,40}[\])}]?\s*$/i, '')
+    // Signos sueltos al final («LINEA 7?»).
+    .replace(/[?.!]+\s*$/, '')
+    // Basura no-alfabética al inicio («*% LINEA 2…», «0 LINEA 8», «6BB …»).
+    .replace(/^[^\p{L}]+/u, '')
+    // Prefijo OCR de 1-2 letras seguido de espacio («BO LINEAS», «O LINEA 4 (HF)»).
+    .replace(/^[\p{Lu}]{1,2}\s+(?=\p{Lu})/u, '')
+    // «LINEA L13» → «LINEA 13» (la L interna es restos del «L» canónico).
+    .replace(/\bLINEA\s+L(?=\d)/i, 'LINEA ')
+
+  // Misspellings frecuentes de «LINEA» observados en la BD («LINEL»,
+  // «LINEAL», «LINE4», «LNEA», «LINER», «LINE», «LINES», «LINEAS») —
+  // el lookahead permite dígito/space/fin («LINER9», «LINE4 13», «LINES 8»)
+  // pero NO corta «LINEA14» (que ya es la palabra LINEA correcta).
+  t = t.replace(/^(LINEL|LINEAL|LINE4|LNEA|LINER|LINE|LINES|LINEAS)(?=[\s\d]|$)\s*/i, 'LINEA ')
+
+  // Canónicas y variantes limpias («LINEA 13» → «Línea 13», «JARABES» → Jarabe).
+  const canonica = normalizarLinea(t)
+  if (canonica) return canonica
+
+  // «L2 SUSTITUTO» — prefijo L+número con texto detrás.
+  const lN = t.match(/^L\s*(\d{1,2})\b/i)
+  if (lN) {
+    const n = parseInt(lN[1], 10)
+    if (n >= 1 && n <= 20) return `Línea ${n}`
+  }
+
+  // Áreas históricas con etiqueta propia (isotónicas, néctar, azúcar…).
+  for (const [re, etiqueta] of GRUPOS_HISTORICOS) {
+    if (re.test(t.trim())) return etiqueta
+  }
+
+  // Sin mapeo confiable: tal cual (limpio), nunca inventado.
+  return t.trim() || original
+}
+
+/** Opción del desplegable de líneas: clave, etiqueta y valores CRUDOS de la
+ *  BD que agrupa (el server filtra con .in(linea, raws) — paginación y
+ *  conteos exactos, sin filtrar en cliente). */
+export type OpcionLineaFiltro = {
+  /** Clave de grupo (lo que guarda el panel como filtro activo). */
+  clave: string
+  /** Igual que clave: el grupo ya ES una etiqueta legible. */
+  etiqueta: string
+  /** Valores crudos observados en la BD que caen en este grupo. */
+  raws: string[]
+  /** Cuántas RQ caen en el grupo (para depurar; la UI no lo muestra). */
+  n: number
+}
+
+/**
+ * Agrupa valores crudos de línea en opciones de filtro (PURO):
+ * orden canónico primero (Línea 1→20, Materiales auxiliares, Jarabe),
+ * luego resto alfabético y «(sin línea)» al final. Solo aparecen grupos
+ * con datos — el desplegable nunca ofrece líneas vacías.
+ */
+export function construirOpcionesLinea(
+  valores: (string | null | undefined)[]
+): OpcionLineaFiltro[] {
+  const grupos = new Map<string, { raws: string[]; n: number }>()
+  for (const v of valores) {
+    const raw = (v ?? '').trim()
+    const clave = claveLineaFiltro(raw)
+    const g = grupos.get(clave) ?? { raws: [], n: 0 }
+    g.n += 1
+    if (raw && !g.raws.includes(raw)) g.raws.push(raw)
+    grupos.set(clave, g)
+  }
+  const opciones = [...grupos.entries()].map(([clave, g]) => ({
+    clave,
+    etiqueta: clave,
+    raws: g.raws,
+    n: g.n,
+  }))
+  opciones.sort((a, b) => {
+    if (a.clave === LINEA_SIN_VALOR) return 1
+    if (b.clave === LINEA_SIN_VALOR) return -1
+    const ka = claveOrdenLinea(a.clave)
+    const kb = claveOrdenLinea(b.clave)
+    if (ka[0] !== kb[0]) return ka[0] - kb[0]
+    if (ka[1] !== kb[1]) return ka[1] < kb[1] ? -1 : 1
+    return 0
+  })
+  return opciones
+}

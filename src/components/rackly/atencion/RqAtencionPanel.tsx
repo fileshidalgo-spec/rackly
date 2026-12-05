@@ -36,6 +36,7 @@ import { puede, puedeEditarSolicitudes, puedeMarcarBigMagic } from '@/lib/rackly
 import { loadTabState, saveTabState } from '@/lib/rackly/tab-state'
 import {
   listarRqs,
+  listarValoresLineaRq,
   marcarRqBigMagic,
   estadoBigMagicRq,
   eliminarRq,
@@ -43,6 +44,11 @@ import {
   type RqAtencion,
   type RqItem,
 } from '@/lib/rackly/rq-atencion'
+import {
+  construirOpcionesLinea,
+  LINEA_SIN_VALOR,
+  type OpcionLineaFiltro,
+} from '@/lib/rackly/lineas'
 import {
   listarRals,
   marcarRalBigMagic,
@@ -152,6 +158,10 @@ export function RqAtencionPanel({
   /** Task 35: filtro por fecha exacta (YYYY-MM-DD) y turno del RQ (hoja). */
   const [fechaFiltro, setFechaFiltro] = useState('')
   const [turnoFiltro, setTurnoFiltro] = useState('todos')
+  /** 2026-12-05: filtro por LÍNEA — CLAVE agrupada ('todos' = sin filtro).
+   *  «Línea 13» agrupa 'LINEA 13'/'LINEL 13'/…; las opciones salen de la BD. */
+  const [lineaFiltro, setLineaFiltro] = useState('todos')
+  const [opcionesLinea, setOpcionesLinea] = useState<OpcionLineaFiltro[]>([])
   const [offset, setOffset] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<RqAtencion | null>(null)
   const [deleteRalTarget, setDeleteRalTarget] = useState<RalRegistro | null>(null)
@@ -165,7 +175,7 @@ export function RqAtencionPanel({
 
   const cargaGenRef = useRef(0)
   const offsetRef = useRef(0)
-  const filtrosActivosRef = useRef({ busqueda: '', estado: '', fecha: '', turno: '' })
+  const filtrosActivosRef = useRef({ busqueda: '', estado: '', fecha: '', turno: '', linea: '' })
 
   const [enVivoHora, setEnVivoHora] = useState('')
   const [nuevosPendientes, setNuevosPendientes] = useState(false)
@@ -189,7 +199,7 @@ export function RqAtencionPanel({
     async (
       nuevoOffset: number,
       reemplazar: boolean,
-      filtros?: { busqueda: string; estado: string; fecha: string; turno: string }
+      filtros?: { busqueda: string; estado: string; fecha: string; turno: string; linea: string }
     ) => {
       const gen = ++cargaGenRef.current
       setLoading(true)
@@ -199,17 +209,25 @@ export function RqAtencionPanel({
         // Task 35: fecha exacta + turno del RQ (hoja 004/005).
         const fFecha = filtros?.fecha ?? fechaFiltro
         const fTurno = filtros ? filtros.turno : turnoFiltro === 'todos' ? '' : turnoFiltro
+        // 2026-12-05: línea (CLAVE agrupada; '' = sin filtro).
+        const fLinea = filtros ? filtros.linea : lineaFiltro === 'todos' ? '' : lineaFiltro
         // FIX 2026-12-01: el ref de filtros ACTIVOS se actualiza SIEMPRE con
         // los filtros de ESTA carga (antes solo cuando no venían explícitos).
         // El efecto de filtros llama con filtros explícitos → el ref quedaba
         // viejo ('todos') y CUALQUIER evento realtime recargaba la lista SIN
         // el filtro: el usuario veía «Pendiente» borrarse al instante.
-        filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado, fecha: fFecha, turno: fTurno }
+        filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado, fecha: fFecha, turno: fTurno, linea: fLinea }
+        // Línea: los valores CRUDOS del grupo elegido van al server (.in) —
+        // paginación y conteos exactos. «(sin línea)» filtra NULL/vacío.
+        const optLinea = fLinea ? opcionesLinea.find((o) => o.clave === fLinea) : undefined
+        const esSinLinea = fLinea === LINEA_SIN_VALOR
         const { filas: filasNuevas, total: totalNuevo } = await listarRqs({
           busqueda: fBusqueda,
           estado: fEstado,
           fecha: fFecha,
           turno: fTurno,
+          lineaRaw: !esSinLinea ? optLinea?.raws : undefined,
+          lineaVacia: esSinLinea,
           limit: PAGE_SIZE,
           offset: nuevoOffset,
         })
@@ -236,8 +254,23 @@ export function RqAtencionPanel({
         if (gen === cargaGenRef.current) setLoading(false)
       }
     },
-    [busqueda, estadoFiltro, fechaFiltro, turnoFiltro]
+    [busqueda, estadoFiltro, fechaFiltro, turnoFiltro, lineaFiltro, opcionesLinea]
   )
+
+  /** Opciones del desplegable de líneas: UNA consulta de la columna sola al
+   *  montar; el agrupado (variantes OCR → etiqueta canónica) es puro en
+   *  lineas.ts. Si falla el desplegable queda vacío — nunca bloquea la lista. */
+  const cargarOpcionesLinea = useCallback(async () => {
+    try {
+      setOpcionesLinea(construirOpcionesLinea(await listarValoresLineaRq()))
+    } catch {
+      setOpcionesLinea([])
+    }
+  }, [])
+
+  useEffect(() => {
+    void cargarOpcionesLinea()
+  }, [cargarOpcionesLinea])
 
   const recargarLista = useCallback(
     (motivo: MotivoRealtime = 'evento') => {
@@ -313,14 +346,15 @@ export function RqAtencionPanel({
     const fEstado = estadoFiltro === 'todos' ? '' : estadoFiltro
     const fFecha = fechaFiltro
     const fTurno = turnoFiltro === 'todos' ? '' : turnoFiltro
-    const firma = JSON.stringify([fBusqueda, fEstado, fFecha, fTurno])
+    const fLinea = lineaFiltro === 'todos' ? '' : lineaFiltro
+    const firma = JSON.stringify([fBusqueda, fEstado, fFecha, fTurno, fLinea])
     const t = setTimeout(() => {
       if (firma === firmaFiltrosRef.current) return
       firmaFiltrosRef.current = firma
-      void cargar(0, true, { busqueda: fBusqueda, estado: fEstado, fecha: fFecha, turno: fTurno })
+      void cargar(0, true, { busqueda: fBusqueda, estado: fEstado, fecha: fFecha, turno: fTurno, linea: fLinea })
     }, 350)
     return () => clearTimeout(t)
-  }, [busqueda, estadoFiltro, fechaFiltro, turnoFiltro, vista, cargar])
+  }, [busqueda, estadoFiltro, fechaFiltro, turnoFiltro, lineaFiltro, vista, cargar])
 
   function buscar() {
     cargar(0, true)
@@ -527,6 +561,7 @@ export function RqAtencionPanel({
     estado: estadoFiltro,
     fecha: fechaFiltro,
     turno: turnoFiltro,
+    linea: lineaFiltro === 'todos' ? '' : lineaFiltro,
   })
   const { pendientes, enProceso, atendidas } = conteosEstado(filasUnificadas)
   const hayMas = filas.length < total
@@ -639,6 +674,23 @@ export function RqAtencionPanel({
             <SelectItem value="todos">Todos los turnos</SelectItem>
             <SelectItem value="T1">Turno 1 (T1 · 004)</SelectItem>
             <SelectItem value="T2">Turno 2 (T2 · 005)</SelectItem>
+          </SelectContent>
+        </Select>
+        {/* 2026-12-05: filtro por LÍNEA — el desplegable muestra la etiqueta
+            canónica y agrupa TODAS las variantes OCR de la BD («Línea 13» =
+            LINEA 13/LINEL 13/L1 3…). Filtra en el server (.in de valores
+            crudos): paginación y conteos siguen exactos. */}
+        <Select value={lineaFiltro} onValueChange={setLineaFiltro}>
+          <SelectTrigger className="w-full sm:w-[170px]">
+            <SelectValue placeholder="Línea" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="todos">Todas las líneas</SelectItem>
+            {opcionesLinea.map((o) => (
+              <SelectItem key={o.clave} value={o.clave}>
+                {o.etiqueta}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
         <Button variant="outline" onClick={buscar} disabled={loading} className="gap-2">

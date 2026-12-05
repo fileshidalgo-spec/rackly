@@ -290,6 +290,12 @@ export type FiltrosRq = {
   /** Task 35: turno del RQ (T1/T2). Historicos sin turno_rq caen al turno
    *  del sistema: or=(turno_rq.eq.X,and(turno_rq.is.null,turno.eq.X)). */
   turno?: string
+  /** Filtro por LÍNEA (2026-12-05): valores CRUDOS de la BD agrupados por
+   *  claveLineaFiltro (el panel los trae de construirOpcionesLinea) —
+   *  .in('linea', raws) conserva count 'exact' y paginación intactas. */
+  lineaRaw?: string[]
+  /** «(sin línea)»: columna linea vacía o NULL. */
+  lineaVacia?: boolean
   limit?: number
   offset?: number
 }
@@ -381,6 +387,16 @@ export async function listarRqs(
     q = q.or(`turno_rq.eq.${turnoF},and(turno_rq.is.null,turno.eq.${turnoF})`)
   }
 
+  // Filtro por LÍNEA (2026-12-05): los valores CRUDOS los trae el panel
+  // (todas las variantes OCR que agrupan bajo la etiqueta elegida — «Línea
+  // 13» incluye 'LINEA 13', 'LINEL 13'…). El .in() respeta el count exacto
+  // y la paginación; NULL/vacío («(sin línea)») va por rama aparte.
+  if (filtros.lineaRaw && filtros.lineaRaw.length > 0) {
+    q = q.in('linea', filtros.lineaRaw)
+  } else if (filtros.lineaVacia) {
+    q = q.or('linea.is.null,linea.eq.""')
+  }
+
   const { data, error, count } = await q
   if (error) throw error
   const filas = ((data ?? []) as Record<string, unknown>[]).map(mapRq)
@@ -410,6 +426,15 @@ export async function listarRqs(
     }
   }
   return { filas, total: count ?? (data ?? []).length }
+}
+
+/** Valores CRUDOS de línea de TODAS las RQ (una sola columna, ~1.3K filas —
+ *  se pide UNA vez al montar el panel; el desplegable los agrupa con
+ *  construirOpcionesLinea). */
+export async function listarValoresLineaRq(): Promise<string[]> {
+  const { data, error } = await dataClient.from('rq_atenciones').select('linea')
+  if (error) throw error
+  return ((data ?? []) as { linea: string | null }[]).map((r) => r.linea ?? '')
 }
 
 /** RQ completa: encabezado + materiales ordenados (para la vista de detalle). */

@@ -30,6 +30,7 @@
 import type { RalRegistro } from '@/lib/rackly/ral'
 import type { RqAtencion } from '@/lib/rackly/rq-atencion'
 import { coincideBusqueda } from '@/lib/rackly/busqueda'
+import { claveLineaFiltro } from '@/lib/rackly/lineas'
 
 /** Fila de la lista unificada: unión discriminada RQ | RAL. */
 export type FilaUnificada =
@@ -46,6 +47,9 @@ export type FiltrosUnificados = {
   fecha: string
   /** '' | 'todos' | 'T1' | 'T2' — aplica a RQ y RAL (fix 2026-12-01). */
   turno: string
+  /** CLAVE de línea agrupada ('' | 'todos' = sin filtro) — «Línea 13»
+   *  incluye las variantes OCR; aplica a RQ y RAL (2026-12-05). */
+  linea: string
 }
 
 /** Texto de búsqueda de un RAL: encabezado + materiales (textoItems). */
@@ -70,6 +74,11 @@ export function coincideFiltroRal(r: RalRegistro, f: FiltrosUnificados): boolean
   // pedido 2026-11-12) — el comentario viejo EXCLUÍA todos los RAL del
   // filtro de turno. Ahora filtra por SU turno, igual que lo pinta la fila.
   if (f.turno && f.turno !== 'todos' && r.turno !== f.turno) return false
+
+  // Filtro por LÍNEA (2026-12-05): compara por CLAVE agrupada — el RAL con
+  // 'LINEAL 13' pasa cuando el usuario eligió «Línea 13». Mismo criterio
+  // que el server aplica a las RQ (.in con los valores crudos del grupo).
+  if (f.linea && f.linea !== 'todos' && claveLineaFiltro(r.linea) !== f.linea) return false
 
   const estado = f.estado && f.estado !== 'todos' ? f.estado : ''
   if (estado && r.estado !== estado) return false

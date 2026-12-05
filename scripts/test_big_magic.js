@@ -22,7 +22,7 @@ const migRal = leer('supabase/migrations/20261201_ral_big_magic.sql')
 const ralLib = leer('src/lib/rackly/ral.ts')
 
 console.log('═══ FIX filtro «Pendiente» (1.2/2/4) ═══')
-check('RQ panel: ref de filtros activos se actualiza SIEMPRE (no solo si (!filtros))', /filtrosActivosRef\.current = \{ busqueda: fBusqueda, estado: fEstado, fecha: fFecha, turno: fTurno \}/.test(panel) && !panel.includes('if (!filtros)\n          filtrosActivosRef'))
+check('RQ panel: ref de filtros activos se actualiza SIEMPRE (no solo si (!filtros))', /filtrosActivosRef\.current = \{ busqueda: fBusqueda, estado: fEstado, fecha: fFecha, turno: fTurno, linea: fLinea \}/.test(panel) && !panel.includes('if (!filtros)\n          filtrosActivosRef'))
 check('RQ panel: el fix está documentado con la causa', panel.includes('veía «Pendiente» borrarse al instante'))
 check('Tickets: mismo patrón endurecido (paso 3 — no repetición)', mod.includes('filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado }') && mod.includes('hardening'))
 

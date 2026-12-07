@@ -1,19 +1,23 @@
 'use client'
 
 /**
- * RACKLY — Desglosable SOLO LECTURA de las atenciones de un artículo.
+ * RACKLY — Desglosable de las atenciones de un artículo.
  *
  * Feature (solicitud del usuario, módulo Atención): debajo de cada material
  * en el detalle de la RQ, «Ver atenciones (N)» despliega CADA atención del
  * ledger rq_atencion_tomas con su fecha/hora Lima, cantidad con signo
  * (negativa = REVERSA), usuario, origen, ubicación y turno.
  *
- * SOLO VISUAL: sin botones ni acciones — atender/revertir siguen en su lugar
- * (RqDetalle). Los datos los carga el padre (cache por ítem, refresco tras
- * atender/revertir); este componente solo renderiza filas ya ordenadas
- * cronológicamente por listarTomasDeItem.
+ * 2026-12-07: columna «Revisado» — check INFORMATIVO de auditoría (el
+ * supervisor marca que YA REVISÓ esa atención). No cambia cantidades ni
+ * saldos; la escritura va por rq_toma_marcar_revisada (guard de roles).
+ * Quien no tiene permiso ve el estado (✓/—) pero sin poder marcarlo.
+ *
+ * Los datos los carga el padre (cache por ítem, refresco tras
+ * atender/revertir); el toggle lo maneja el padre también (optimista +
+ * reconciliación con la BD).
  */
-import { Loader2 } from 'lucide-react'
+import { Check, Loader2 } from 'lucide-react'
 import { turnoDeToma } from '@/lib/rackly/atencion-tablero'
 import { fechaHoraLima } from '@/lib/rackly/formato'
 import type { TomaLedger } from '@/lib/rackly/rq-atencion'
@@ -25,10 +29,20 @@ function fmt(n: number): string {
 export function RqDesgloseAtenciones({
   tomas,
   cargando,
+  puedeRevisar = false,
+  alMarcarRevisada,
+  marcandoId = null,
 }: {
   /** Filas del ledger del ítem (null = aún sin cargar). */
   tomas: TomaLedger[] | null
   cargando: boolean
+  /** ¿El perfil puede MARCAR el check? (admin/almacenero/supervisores —
+   *  la BD lo revalida en la RPC). Sin permiso el estado es de solo lectura. */
+  puedeRevisar?: boolean
+  /** Toggle del check (el padre hace la llamada RPC + estado optimista). */
+  alMarcarRevisada?: (toma: TomaLedger, nuevo: boolean) => void
+  /** Id de la toma en tránsito (spinner en su botón). */
+  marcandoId?: string | null
 }) {
   if (cargando) {
     return (
@@ -42,7 +56,7 @@ export function RqDesgloseAtenciones({
   }
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[520px] text-[11px]">
+      <table className="w-full min-w-[560px] text-[11px]">
         <thead>
           <tr className="text-left text-slate-400">
             <th className="py-1 pr-2 font-semibold">Fecha</th>
@@ -51,7 +65,8 @@ export function RqDesgloseAtenciones({
             <th className="py-1 pr-2 font-semibold">Atendió</th>
             <th className="py-1 pr-2 font-semibold">Origen</th>
             <th className="py-1 pr-2 font-semibold">Ubicación</th>
-            <th className="py-1 font-semibold">Turno</th>
+            <th className="py-1 pr-2 font-semibold">Turno</th>
+            <th className="py-1 font-semibold">Revisado</th>
           </tr>
         </thead>
         <tbody>
@@ -59,6 +74,15 @@ export function RqDesgloseAtenciones({
             const { fecha, hora } = fechaHoraLima(t.fecha)
             const esReversa = t.origen === 'reversa' || t.cantidad < 0
             const turno = turnoDeToma({ turno: t.turno, creadoEn: t.fecha })
+            const marcando = marcandoId === t.id
+            const { fecha: fRev, hora: hRev } = t.revisadoEn
+              ? fechaHoraLima(t.revisadoEn)
+              : { fecha: '', hora: '' }
+            const titleRev = t.revisado
+              ? `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} (solo informativo)`
+              : puedeRevisar
+                ? 'Marcar como revisado (solo informativo — no cambia cantidades)'
+                : 'Pendiente de revisión (solo almacenero/supervisores/admin pueden marcarlo)'
             return (
               <tr key={t.id} className="border-t border-slate-100 text-slate-600">
                 <td className="py-1 pr-2 whitespace-nowrap">{fecha}</td>
@@ -81,7 +105,30 @@ export function RqDesgloseAtenciones({
                 <td className="py-1 pr-2 max-w-[180px] truncate" title={t.ubicacion}>
                   {t.ubicacion || '—'}
                 </td>
-                <td className="py-1">{turno || '—'}</td>
+                <td className="py-1 pr-2">{turno || '—'}</td>
+                <td className="py-1" title={titleRev}>
+                  {t.revisado ? (
+                    <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
+                      <Check className="h-3 w-3" /> {t.revisadoPor || 'SÍ'}
+                    </span>
+                  ) : puedeRevisar && alMarcarRevisada ? (
+                    <button
+                      type="button"
+                      disabled={marcando}
+                      aria-label="Marcar como revisado"
+                      className="inline-flex h-[18px] w-[18px] items-center justify-center rounded border border-slate-300 bg-white text-transparent hover:border-emerald-400 hover:bg-emerald-50 disabled:opacity-50"
+                      onClick={() => alMarcarRevisada(t, true)}
+                    >
+                      {marcando ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-slate-400" />
+                      ) : (
+                        <Check className="h-3 w-3" />
+                      )}
+                    </button>
+                  ) : (
+                    <span className="text-slate-300">—</span>
+                  )}
+                </td>
               </tr>
             )
           })}

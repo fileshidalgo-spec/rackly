@@ -40,6 +40,7 @@ import {
   estadoBigMagicRq,
   contarTomasPorItem,
   listarTomasDeItem,
+  marcarTomaRevisada,
   type RqAtencion,
   type RqItem,
   type TomaLedger,
@@ -338,6 +339,46 @@ export function RqDetalle({
       }
     },
     [desgloseItem, tomasPorItem]
+  )
+
+  /** Check INFORMATIVO «Revisado» de una toma (2026-12-07): optimista +
+   *  reconciliación con la BD. No cambia cantidades — la RPC solo toca los
+   *  campos revisado_* y valida el rol (admin/almacenero/supervisores).
+   *  Mismo guard visual que Big Magic (puedeBigMagic). */
+  const [tomaRevisandoId, setTomaRevisandoId] = useState<string | null>(null)
+  const alMarcarRevisada = useCallback(
+    async (toma: TomaLedger, nuevo: boolean) => {
+      if (!desgloseItem) return
+      const itemId = desgloseItem
+      setTomaRevisandoId(toma.id)
+      // Optimista: la BD reconcilia (el realtime repinta igual que las atenciones).
+      setTomasPorItem((prev) => ({
+        ...prev,
+        [itemId]: (prev[itemId] ?? []).map((t) =>
+          t.id === toma.id
+            ? {
+                ...t,
+                revisado: nuevo,
+                revisadoPor: nuevo ? perfil?.nombre || perfil?.correo || '' : '',
+                revisadoEn: nuevo ? new Date().toISOString() : '',
+              }
+            : t
+        ),
+      }))
+      try {
+        await marcarTomaRevisada(toma.id, nuevo, perfil?.nombre || perfil?.correo || '')
+      } catch (err: unknown) {
+        const message = mensajeError(err)
+        toast.error(nuevo ? 'No se pudo marcar la revisión' : 'No se pudo quitar la marca', {
+          description: message,
+        })
+        // Reconcilia con la BD (el optimista puede haber mentido).
+        void refrescarDesglose(itemId)
+      } finally {
+        setTomaRevisandoId(null)
+      }
+    },
+    [desgloseItem, perfil, refrescarDesglose]
   )
 
   const genRef = useRef(0)
@@ -964,6 +1005,9 @@ export function RqDetalle({
                       <RqDesgloseAtenciones
                         tomas={tomasPorItem[it.id] ?? null}
                         cargando={tomasCargando && !tomasPorItem[it.id]}
+                        puedeRevisar={puedeBigMagic}
+                        alMarcarRevisada={alMarcarRevisada}
+                        marcandoId={tomaRevisandoId}
                       />
                     </td>
                   </tr>
@@ -1211,6 +1255,9 @@ export function RqDetalle({
                   <RqDesgloseAtenciones
                     tomas={tomasPorItem[it.id] ?? null}
                     cargando={tomasCargando && !tomasPorItem[it.id]}
+                    puedeRevisar={puedeBigMagic}
+                    alMarcarRevisada={alMarcarRevisada}
+                    marcandoId={tomaRevisandoId}
                   />
                 </div>
               )}

@@ -171,6 +171,7 @@ export function filasHojaMovimiento(
     const h = rq.get(t.rqId)
     const it = item.get(t.itemId)
     const { fecha, hora } = fechaHoraLima(t.creadoEn)
+    const rev = t.revisadoEn ? fechaHoraLima(t.revisadoEn) : { fecha: '', hora: '' }
     return {
       'Nº': i + 1,
       'Nº RQ': h?.numeroRq ?? '',
@@ -186,6 +187,10 @@ export function filasHojaMovimiento(
       'Origen': t.origen,
       'Ubicación': t.ubicacion,
       'Turno salida': turnoDeToma(t),
+      // Check INFORMATIVO de auditoría (2026-12-07): no cambia cantidades.
+      'Revisado': t.revisado ? 'SÍ' : '—',
+      'Revisó': t.revisado ? t.revisadoPor : '',
+      'Fecha revisión': t.revisado && rev.fecha ? `${rev.fecha} ${rev.hora}` : '',
     }
   })
 }

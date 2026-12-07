@@ -870,6 +870,12 @@ export type TomaLedger = {
   lote: string
   /** T1/T2 del turno registrado por el trigger ('' = históricos previos al FIX 2026-11-12: derivar de la hora). */
   turno: string
+  /** Check INFORMATIVO «Revisado» (2026-12-07): marca de auditoría del
+   *  supervisor — no cambia cantidades ni saldos (rq_toma_marcar_revisada). */
+  revisado: boolean
+  revisadoPor: string
+  /** ISO de la BD ('' = sin revisar). */
+  revisadoEn: string
 }
 
 /** Agrupación por posición para la vista «Revisar». */
@@ -921,7 +927,27 @@ export async function listarTomasDeItem(itemId: string): Promise<TomaLedger[]> {
     fecha: str(r.creado_en),
     lote: str(r.lote),
     turno: str(r.turno),
+    revisado: r.revisado === true,
+    revisadoPor: str(r.revisado_por),
+    revisadoEn: str(r.revisado_en),
   }))
+}
+
+/** Marca/desmarca el check INFORMATIVO «Revisado» de una toma del ledger.
+ *  SOLO auditoría: la RPC rechaza cambios de cantidades por diseño (el
+ *  UPDATE solo toca revisado/revisado_por/revisado_en) y valida el rol
+ *  (admin, almacenero, supervisores) igual que Big Magic. */
+export async function marcarTomaRevisada(
+  tomaId: string,
+  revisado: boolean,
+  revisadoPor: string
+): Promise<void> {
+  const { error } = await dataClient.rpc('rq_toma_marcar_revisada', {
+    p_toma_id: tomaId,
+    p_revisado: revisado,
+    p_revisado_por: revisadoPor,
+  })
+  if (error) throw error
 }
 
 /**

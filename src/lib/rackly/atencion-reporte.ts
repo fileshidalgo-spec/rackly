@@ -87,6 +87,10 @@ export type ReporteToma = {
   usuarioNombre: string
   turno: string
   creadoEn: string
+  /** Check INFORMATIVO «Revisado» (2026-12-07) — auditoría sin efectos. */
+  revisado: boolean
+  revisadoPor: string
+  revisadoEn: string
 }
 
 /** Todo lo que el Excel y el dashboard necesitan (una sola carga). */
@@ -162,6 +166,9 @@ function filaAToma(r: Fila): ReporteToma {
     usuarioNombre: str(r.usuario_nombre),
     turno: str(r.turno),
     creadoEn: str(r.creado_en),
+    revisado: r.revisado === true,
+    revisadoPor: str(r.revisado_por),
+    revisadoEn: str(r.revisado_en),
   }
 }
 

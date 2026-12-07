@@ -11,14 +11,17 @@
  * 2026-12-07: columna «Revisado» — check INFORMATIVO de auditoría (el
  * supervisor marca que YA REVISÓ esa atención). No cambia cantidades ni
  * saldos; la escritura va por rq_toma_marcar_revisada (guard de roles).
- * El check se PONE y se QUITA (toggle libre, pedido del almacén).
+ * El check se PONE y se QUITA (toggle libre, pedido del almacén)…
+ * PERO 2026-12-07 (2ª pasada): cuando el ítem ya está confirmado en BIG
+ * MAGIC el apartado se CONGELA (ni marcar ni desmarcar — la BD rechaza con
+ * REVISADO_BLOQUEADO); una reversa total del ítem re-abre el apartado.
  * Quien no tiene permiso ve el estado (✓/—) pero sin poder marcarlo.
  *
  * Los datos los carga el padre (cache por ítem, refresco tras
  * atender/revertir); el toggle lo maneja el padre también (optimista +
  * reconciliación con la BD).
  */
-import { Check, Loader2 } from 'lucide-react'
+import { Check, Loader2, Lock } from 'lucide-react'
 import { turnoDeToma } from '@/lib/rackly/atencion-tablero'
 import { fechaHoraLima } from '@/lib/rackly/formato'
 import type { TomaLedger } from '@/lib/rackly/rq-atencion'
@@ -33,6 +36,7 @@ export function RqDesgloseAtenciones({
   puedeRevisar = false,
   alMarcarRevisada,
   marcandoId = null,
+  bloqueadoPorBigMagic = false,
 }: {
   /** Filas del ledger del ítem (null = aún sin cargar). */
   tomas: TomaLedger[] | null
@@ -44,6 +48,10 @@ export function RqDesgloseAtenciones({
   alMarcarRevisada?: (toma: TomaLedger, nuevo: boolean) => void
   /** Id de la toma en tránsito (spinner en su botón). */
   marcandoId?: string | null
+  /** 2026-12-07 (2ª pasada): el ítem ya está confirmado en BIG MAGIC →
+   *  el apartado «Revisado» queda CONGELADO (ni marcar ni desmarcar;
+   *  la RPC lo revalida con REVISADO_BLOQUEADO). */
+  bloqueadoPorBigMagic?: boolean
 }) {
   if (cargando) {
     return (
@@ -79,13 +87,17 @@ export function RqDesgloseAtenciones({
             const { fecha: fRev, hora: hRev } = t.revisadoEn
               ? fechaHoraLima(t.revisadoEn)
               : { fecha: '', hora: '' }
-            const titleRev = t.revisado
-              ? puedeRevisar && alMarcarRevisada
-                ? `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} — clic para QUITAR la marca (solo informativo)`
-                : `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} (solo informativo)`
-              : puedeRevisar
-                ? 'Marcar como revisado (solo informativo — no cambia cantidades)'
-                : 'Pendiente de revisión (solo almacenero/supervisores/admin pueden marcarlo)'
+            const titleRev = bloqueadoPorBigMagic
+              ? t.revisado
+                ? `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} — BLOQUEADO: el artículo ya está confirmado en Big Magic (el check no se puede cambiar; una reversa total re-abre el apartado)`
+                : 'BLOQUEADO: el artículo ya está confirmado en Big Magic — el check «Revisado» no se puede marcar ni desmarcar'
+              : t.revisado
+                ? puedeRevisar && alMarcarRevisada
+                  ? `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} — clic para QUITAR la marca (solo informativo)`
+                  : `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} (solo informativo)`
+                : puedeRevisar
+                  ? 'Marcar como revisado (solo informativo — no cambia cantidades)'
+                  : 'Pendiente de revisión (solo almacenero/supervisores/admin pueden marcarlo)'
             return (
               <tr key={t.id} className="border-t border-slate-100 text-slate-600">
                 <td className="py-1 pr-2 whitespace-nowrap">{fecha}</td>
@@ -111,11 +123,12 @@ export function RqDesgloseAtenciones({
                 <td className="py-1 pr-2">{turno || '—'}</td>
                 <td className="py-1" title={titleRev}>
                   {t.revisado ? (
-                    puedeRevisar && alMarcarRevisada ? (
+                    puedeRevisar && alMarcarRevisada && !bloqueadoPorBigMagic ? (
                       // 2026-12-07 (pedido del almacén): el check se PONE y se
                       // QUITA — el badge es clickeable para desmarcar. La RPC
                       // rq_toma_marcar_revisada(p_revisado=false) limpia el
                       // check (revisado_por/en = vacío) sin tocar cantidades.
+                      // (2ª pasada: SOLO mientras el ítem NO esté en Big Magic.)
                       <button
                         type="button"
                         disabled={marcando}
@@ -136,7 +149,7 @@ export function RqDesgloseAtenciones({
                         <Check className="h-3 w-3" /> {t.revisadoPor || 'SÍ'}
                       </span>
                     )
-                  ) : puedeRevisar && alMarcarRevisada ? (
+                  ) : puedeRevisar && alMarcarRevisada && !bloqueadoPorBigMagic ? (
                     <button
                       type="button"
                       disabled={marcando}
@@ -150,6 +163,9 @@ export function RqDesgloseAtenciones({
                         <Check className="h-3 w-3" />
                       )}
                     </button>
+                  ) : bloqueadoPorBigMagic ? (
+                    // 2ª pasada: congelado por Big Magic — candado en vez del botón.
+                    <Lock className="h-3 w-3 text-slate-400" />
                   ) : (
                     <span className="text-slate-300">—</span>
                   )}

@@ -27,7 +27,7 @@
 
 import type { DatosReporte, ReporteRq, ReporteItem, ReporteToma, KpisAtencion, SerieDia, SerieLinea, TopArticulo, ResumenArticulo } from '@/lib/rackly/atencion-reporte'
 import { kpisAtencion, resumenPorArticulo, serieRqsPorDia, serieRqsPorLinea, topArticulosAtendidos } from '@/lib/rackly/atencion-reporte'
-import type { FilaTablero } from '@/lib/rackly/atencion-tablero'
+import type { FilaTablero, FilaTableroPorRq } from '@/lib/rackly/atencion-tablero'
 import { turnoDeToma } from '@/lib/rackly/atencion-tablero'
 import { fechaHoraLima } from '@/lib/rackly/formato'
 
@@ -479,13 +479,19 @@ export async function exportarExcelAtencion(datos: DatosReporte): Promise<string
 }
 
 /**
- * Genera y DESCARGA el .xlsx del TABLERO por línea (1 hoja). Devuelve el
+ * Genera y DESCARGA el .xlsx del TABLERO por línea (2 hojas). Devuelve el
  * nombre del archivo. La agregación (construirTablero) ya viene lista.
+ *
+ * 2026-12-07 (pedido del almacén): HOJA 2 «Por RQ» — las mismas cantidades
+ * del Tablero pero por NÚMERO DE RQ (cada RQ deja su fila por código), para
+ * trazar cada suma de la hoja 1 hasta la RQ que la originó. Mismo filtro
+ * (fecha/turnos) y mismo gate Big Magic que la hoja 1.
  */
 export async function exportarExcelTablero(args: {
   fecha: string
   turnos: string[]
   filas: FilaTablero[]
+  filasPorRq: FilaTableroPorRq[]
 }): Promise<string> {
   const XLSX = (await import('xlsx-js-style')) as unknown as typeof import('xlsx')
   const wb = XLSX.utils.book_new()
@@ -493,6 +499,13 @@ export async function exportarExcelTablero(args: {
   ws['!merges'] = mergesDeTablero(args.filas)
   aplicarEstilosTablero(ws, XLSX)
   XLSX.utils.book_append_sheet(wb, ws, 'Tablero')
+
+  // ── Hoja 2: Por RQ (trazabilidad de cada suma del Tablero) ──
+  const wsRq = XLSX.utils.aoa_to_sheet(tablaTableroPorRq(args.fecha, args.turnos, args.filasPorRq))
+  wsRq['!merges'] = mergesTableroPorRq()
+  aplicarEstilosTableroPorRq(wsRq, XLSX)
+  XLSX.utils.book_append_sheet(wb, wsRq, 'Por RQ')
+
   const nombre = nombreArchivoTablero(args.fecha, args.fecha)
   XLSX.writeFile(wb, nombre)
   return nombre
@@ -532,6 +545,83 @@ function aplicarEstilosTablero(
   ws['!margins'] = { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }
 }
 
+// ═══════════════════════════════════════════════════════════════════════
+// HOJA 2 «Por RQ» (2026-12-07, pedido del almacén): las cantidades del
+// Tablero desglosadas POR NÚMERO DE RQ — trazabilidad de cada suma. Mismo
+// layout que la hoja 1 (título, FECHA/TURNO, cabecera en fila 6) con una
+// columna RQ extra; filas planas (sin celdas combinadas) para poder
+// filtrar en Excel. Ordenada por CÓDIGO: cada código del Tablero tiene
+// sus RQ juntas y su fila del Tablero = la suma de esas filas.
+// ═══════════════════════════════════════════════════════════════════════
+
+/** AOA de la hoja Por RQ (PURO): título + filtros + tabla RQ×código. */
+export function tablaTableroPorRq(
+  fecha: string,
+  turnos: string[],
+  filas: FilaTableroPorRq[]
+): (string | number)[][] {
+  const filas2d: (string | number)[][] = []
+  filas2d.push(['CANTIDADES POR NÚMERO DE RQ — TRAZABILIDAD DEL TABLERO'])
+  filas2d.push([])
+  filas2d.push([`FECHA: ${fecha} `])
+  filas2d.push([`TURNO: ${turnos.join(' · ')}`])
+  filas2d.push([])
+  filas2d.push(['LINEA', 'PRODUCTO', 'OP', 'RQ', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD'])
+  // Filas PLANAS: todo el valor en cada fila (sin grupos combinados) —
+  // cada línea es una RQ × un código y se puede filtrar/pivotar directo.
+  for (const f of filas) {
+    filas2d.push([
+      f.linea,
+      f.producto,
+      f.op,
+      f.rqNumero,
+      f.sku,
+      f.descripcion,
+      Math.round(f.cantidad * 1000) / 1000,
+    ])
+  }
+  return filas2d
+}
+
+/** Rangos combinados de la hoja Por Rq: SOLO el título A1:G1 (filas planas). */
+export function mergesTableroPorRq(): RangoCombinado[] {
+  return [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }]
+}
+
+/** Estilos de la hoja Por Rq: mismo patrón que la hoja Tablero (título,
+ *  cabecera fila 6, CANTIDAD #,##0) con anchos propios de 7 columnas. */
+function aplicarEstilosTableroPorRq(
+  ws: Record<string, unknown>,
+  XLSX: typeof import('xlsx'),
+): void {
+  const rango = XLSX.utils.decode_range((ws['!ref'] as string) || 'A1')
+  for (let R = rango.s.r; R <= rango.e.r; R++) {
+    for (let C = rango.s.c; C <= 6; C++) {
+      const addr = XLSX.utils.encode_cell({ r: R, c: C })
+      if (!(addr in ws)) continue
+      const celda = ws[addr] as Celda
+      if (R === 0) celda.s = EST.titulo
+      else if (R === 5) celda.s = EST.cabTabla
+      else if (C === 6 && R >= 6) {
+        celda.s = {
+          font: { sz: 10 },
+          alignment: { horizontal: 'right', vertical: 'center' },
+        }
+        celda.z = '#,##0'
+      }
+    }
+  }
+  ws['!cols'] = [
+    { wch: 21.71 },
+    { wch: 30 },
+    { wch: 13.29 },
+    { wch: 14.29 },
+    { wch: 11.29 },
+    { wch: 55 },
+    { wch: 16.86 },
+  ]
+  ws['!margins'] = { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }
+}
 /** Estilos del dashboard: título + secciones + cabeceras de mini-tablas. */
 function aplicarEstilosDashboard(
   ws: Record<string, unknown>,

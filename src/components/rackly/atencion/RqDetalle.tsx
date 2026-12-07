@@ -188,13 +188,13 @@ export function RqDetalle({
 
   /** Marcación masiva desde el encabezado: TODOS los artículos (la RPC
    *  rq_marcar_big_magic actualiza ítems + encabezado en la misma fila).
-   *  2026-12-07 (pedido del almacén): la marca Big Magic es DEFINITIVA —
-   *  una vez marcada NO se desmarca (la RPC la rechaza); solo una reversa
-   *  TOTAL del artículo limpia su check automáticamente (v12
-   *  rq_revertir_item) para que el ledger y el check no diverjan. */
+   *  2026-12-07 (2ª pasada): el botón Big Magic sigue TOGGLEABLE — el
+   *  bloqueo pedido es para el apartado «Revisado» del desglosable, que
+   *  se congela cuando el ítem queda confirmado en Big Magic (la RPC
+   *  rq_toma_marcar_revisada rechaza con REVISADO_BLOQUEADO). */
   async function marcarTodoBigMagic() {
-    if (!rq || modoBigMagic === 'total') return
-    const nuevo = true
+    if (!rq) return
+    const nuevo = modoBigMagic !== 'total'
     setBigMagicCargando('rq')
     try {
       await marcarRqBigMagic(rq.id, nuevo, perfil?.nombre || perfil?.correo || '')
@@ -217,7 +217,7 @@ export function RqDetalle({
           : prev,
       )
       toast.success(
-        nuevo ? 'TODOS los artículos marcados como transaccionados en Big Magic (marca definitiva)' : 'Marcas Big Magic desmarcadas',
+        nuevo ? 'TODOS los artículos marcados como transaccionados en Big Magic' : 'Marcas Big Magic desmarcadas',
       )
     } catch (err: unknown) {
       toast.error('No se pudo marcar Big Magic', { description: mensajeError(err) })
@@ -226,13 +226,12 @@ export function RqDetalle({
     }
   }
 
-  /** Marca Big Magic de UN artículo culminado de despacho (pendiente = 0).
-   *  2026-12-07 (pedido del almacén): la marca es DEFINITIVA — ya no se
-   *  desmarca desde la UI ni la RPC; solo la reversa TOTAL del artículo la
-   *  limpia automáticamente (v12 rq_revertir_item). */
+  /** Marca/desmarca Big Magic de UN artículo culminado de despacho
+   *  (pendiente = 0). 2026-12-07 (2ª pasada): TOGGLEABLE — el bloqueo
+   *  pedido es para el apartado «Revisado» del desglosable, que se
+   *  congela mientras el ítem esté confirmado en Big Magic. */
   async function marcarItemBigMagic(it: RqItem) {
-    if (it.bigMagicAtendido) return // bloqueado: la marca es definitiva
-    const nuevo = true
+    const nuevo = !it.bigMagicAtendido
     setBigMagicCargando(it.id)
     try {
       await marcarRqItemBigMagic(it.id, nuevo, perfil?.nombre || perfil?.correo || '')
@@ -250,7 +249,7 @@ export function RqDetalle({
       )
       toast.success(
         nuevo
-          ? `Artículo ${it.codigo} marcado como transaccionado en Big Magic (marca definitiva)`
+          ? `Artículo ${it.codigo} marcado como transaccionado en Big Magic`
           : `Artículo ${it.codigo} desmarcado de Big Magic`,
       )
     } catch (err: unknown) {
@@ -672,13 +671,13 @@ export function RqDetalle({
                       : 'h-8 gap-1.5 border-amber-400 text-amber-700 hover:bg-amber-50'
                 }
                 onClick={() => void marcarTodoBigMagic()}
-                disabled={bigMagicCargando !== '' || modoBigMagic === 'total'}
+                disabled={bigMagicCargando !== ''}
                 title={
                   modoBigMagic === 'total'
-                    ? 'Todos los artículos transaccionados en Big Magic — marca DEFINITIVA (no se desmarca; una reversa total limpia el check automático)'
+                    ? 'Todos los artículos con transacción en Big Magic — clic para desmarcar todos'
                     : modoBigMagic === 'parcial'
-                      ? `${okItemsBigMagic} de ${items.length} artículos transaccionados en Big Magic — clic para marcar TODOS (la marca es definitiva)`
-                      : 'Marcar TODOS los artículos como transaccionados en Big Magic (la marca es definitiva)'
+                      ? `${okItemsBigMagic} de ${items.length} artículos transaccionados en Big Magic — clic para marcar TODOS`
+                      : 'Marcar TODOS los artículos como transaccionados en Big Magic'
                 }
               >
                 {bigMagicCargando === 'rq' ? (
@@ -919,11 +918,11 @@ export function RqDetalle({
                                 : 'h-7 gap-1 px-2 text-[10px] border-amber-400 text-amber-700 hover:bg-amber-50'
                             }
                             onClick={() => void marcarItemBigMagic(it)}
-                            disabled={bigMagicCargando !== '' || it.bigMagicAtendido}
+                            disabled={bigMagicCargando !== ''}
                             title={
                               it.bigMagicAtendido
-                                ? `Transacción hecha en Big Magic${it.bigMagicPor ? ` por ${it.bigMagicPor}` : ''}${it.bigMagicAt ? ` · ${it.bigMagicAt.slice(0, 10)}` : ''} — marca DEFINITIVA (no se desmarca; una reversa total la limpia automático)`
-                                : 'Confirmar que el movimiento de este artículo ya se realizó en Big Magic (queda bloqueado: no se puede desmarcar)'
+                                ? `Transacción hecha en Big Magic${it.bigMagicPor ? ` por ${it.bigMagicPor}` : ''}${it.bigMagicAt ? ` · ${it.bigMagicAt.slice(0, 10)}` : ''} — clic para desmarcar`
+                                : 'Confirmar que el movimiento de este artículo ya se realizó en Big Magic'
                             }
                           >
                             {bigMagicCargando === it.id ? (
@@ -1016,6 +1015,7 @@ export function RqDetalle({
                         puedeRevisar={puedeBigMagic}
                         alMarcarRevisada={alMarcarRevisada}
                         marcandoId={tomaRevisandoId}
+                        bloqueadoPorBigMagic={it.bigMagicAtendido}
                       />
                     </td>
                   </tr>
@@ -1160,11 +1160,11 @@ export function RqDetalle({
                             : 'h-8 gap-1 text-[11px] border-amber-400 text-amber-700 hover:bg-amber-50'
                         }
                         onClick={() => void marcarItemBigMagic(it)}
-                        disabled={bigMagicCargando !== '' || it.bigMagicAtendido}
+                        disabled={bigMagicCargando !== ''}
                         title={
                           it.bigMagicAtendido
-                            ? `Transacción hecha en Big Magic${it.bigMagicPor ? ` por ${it.bigMagicPor}` : ''} — marca DEFINITIVA (no se desmarca; una reversa total la limpia automático)`
-                            : 'Confirmar que el movimiento de este artículo ya se realizó en Big Magic (queda bloqueado: no se puede desmarcar)'
+                            ? `Transacción hecha en Big Magic${it.bigMagicPor ? ` por ${it.bigMagicPor}` : ''} — clic para desmarcar`
+                            : 'Confirmar que el movimiento de este artículo ya se realizó en Big Magic'
                         }
                       >
                         {bigMagicCargando === it.id ? (
@@ -1266,6 +1266,7 @@ export function RqDetalle({
                     puedeRevisar={puedeBigMagic}
                     alMarcarRevisada={alMarcarRevisada}
                     marcandoId={tomaRevisandoId}
+                    bloqueadoPorBigMagic={it.bigMagicAtendido}
                   />
                 </div>
               )}

@@ -54,7 +54,7 @@ check('marcarTomaRevisada → rpc con 3 parámetros (sin defaults)', /rpc\('rq_t
 
 console.log('═══ 3. UI (RqDesgloseAtenciones + RqDetalle) ═══')
 check('columna Revisado en el encabezado', desglose.includes('<th className="py-1 font-semibold">Revisado</th>'))
-check('checkbox SOLO si puedeRevisar && alMarcarRevisada', desglose.includes('puedeRevisar && alMarcarRevisada ?'))
+check('checkbox SOLO si puedeRevisar && alMarcarRevisada && !bloqueadoPorBigMagic', desglose.includes('puedeRevisar && alMarcarRevisada && !bloqueadoPorBigMagic ?'))
 check('sin permiso: estado ✓ visible (badge) pero sin botón', desglose.includes("t.revisado ? (") && desglose.includes("<span className=\"text-slate-300\">—</span>"))
 check('title explica que es SOLO informativo', desglose.includes('solo informativo') || desglose.includes('Sólo informativo'))
 check('spinner mientras marca (marcandoId)', desglose.includes('marcandoId === t.id') && desglose.includes('Loader2'))
@@ -72,5 +72,14 @@ check('title del marcado ofrece quitar la marca', desglose.includes('clic para Q
 check('sin permiso sigue viendo solo el badge estático (✓ nombre)', desglose.includes("t.revisadoPor || 'SÍ'"))
 check('el padre ya maneja el desmarque (RPC false + reconciliación en error)', detalle.includes('No se pudo quitar la marca') && detalle.includes('marcarTomaRevisada(toma.id, nuevo'))
 check('la RPC acepta ambos valores (p_revisado boolean, limpiando por/en en false)', sql.includes('revisado = p_revisado') && sql.includes('revisado_por = CASE WHEN p_revisado'))
+
+console.log('═══ 6. CONGELADO por Big Magic (2ª pasada 2026-12-07) ═══')
+const migLock = R('supabase/migrations/20261207_revisado_lock_big_magic.sql')
+check('la RPC rechaza marcar Y desmarcar cuando el ítem está confirmado (REVISADO_BLOQUEADO)', /REVISADO_BLOQUEADO\|El artículo ya está confirmado en Big Magic/.test(migLock))
+check('el guard mira el ÍTEM de la toma (JOIN rq_atencion_items · big_magic_atendido)', migLock.includes('JOIN public.rq_atencion_items i ON i.id = t.item_id') && migLock.includes('i.big_magic_atendido = true'))
+check('la reversa total sigue siendo la forma de re-abrir el apartado (v12 intacta)', fs.existsSync('supabase/migrations/20261204_rq_revertir_big_magic_v12.sql'))
+check('UI: prop bloqueadoPorBigMagic en ambos render sites del desglosable', (detalle.match(/bloqueadoPorBigMagic=\{it\.bigMagicAtendido\}/g) ?? []).length === 2)
+check('UI: candado en vez de botón + tooltip BLOQUEADO cuando está congelado', desglose.includes('!bloqueadoPorBigMagic') && desglose.includes('<Lock') && desglose.includes('BLOQUEADO: el artículo ya está confirmado en Big Magic'))
+check('el toggle del check sigue disponible mientras NO haya Big Magic', desglose.includes('alMarcarRevisada(t, false)') && desglose.includes('alMarcarRevisada(t, true)'))
 
 console.log(`── ${ok} checks OK${process.exitCode ? ' · CON FALLOS' : ''} ──`)

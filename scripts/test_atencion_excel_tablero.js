@@ -88,8 +88,8 @@ check('C5 · cantidad con signo (reversa −2)', salidas[1].Cantidad === -2)
 // RQs en una fila — inservible para cuadrar contra el ERP. Ahora el mismo
 // código para OPs distintas va en filas SEPARADAS (con su OP).
 const { construirTablero } = require('../src/lib/rackly/atencion-tablero')
-const rqT = (id, op) => ({
-  id, fecha: '2026-11-10', numeroRq: '0000190001', ordenProduccion: op,
+const rqT = (id, op, num = '0000190001') => ({
+  id, fecha: '2026-11-10', numeroRq: num, ordenProduccion: op,
   productoCodigo: '', productoDescripcion: 'SPORADE TROPICAL', turno: 'T1',
   turnoRq: 'T1', linea: 'Línea 2', solicitante: 'U', estado: 'Atendido',
   notas: '', usuarioNombre: 'U', createdAt: '',
@@ -106,7 +106,7 @@ const tomasT = [
   { rqId: 'rq-3', itemId: 'it-3', codigo: '118', origen: 'manual', cantidad: 99, ubicacion: '', saldoResultante: null, lote: '', usuarioNombre: 'U', turno: 'T1', creadoEn: '2026-11-10T18:00:00Z' },
 ]
 const tab = construirTablero(
-  { rqs: [rqT('rq-1', '2026009001'), rqT('rq-2', '2026009002'), rqT('rq-3', '2026009003')],
+  { rqs: [rqT('rq-1', '2026009001', '0000190001'), rqT('rq-2', '2026009002', '0000190002'), rqT('rq-3', '2026009003', '0000190003')],
     items: [itT('it-1', 'rq-1', 'x'), itT('it-2', 'rq-2', 'x'), itT('it-3', 'rq-3', '')],
     tomas: tomasT },
   { desde: '2026-11-10', hasta: '2026-11-10', turnos: ['T1'] }
@@ -116,6 +116,21 @@ check('E2 · cada fila con su OP', tab.filas[0].op === '2026009001' && tab.filas
 check('E3 · neto por OP (salida − reversa) sin mezclar', tab.filas[0].cantidad === 5 && tab.filas[1].cantidad === 4)
 check('E4 · sin Big Magic NO entra (99 invisible)', !tab.filas.some((f) => f.cantidad === 99))
 check('E5 · total general = suma de las filas por OP', tab.totalGeneral === 9)
+
+// ── F. HOJA 2 «Por RQ» (2026-12-07 pedido del almacén): trazabilidad —
+// «cada rq tienen un codigo 118… si en otro RQ hay otro 118 se pasa también
+// a la suma» → el Excel trae una 2ª hoja con las cantidades POR Nº DE RQ.
+const { tablaTableroPorRq, mergesTableroPorRq } = require('../src/lib/rackly/atencion-excel')
+check('F1 · construirTablero también devuelve filasPorRq (2 RQ × código 118)', tab.filasPorRq.length === 2)
+check('F2 · cada RQ con SU Nº y SU cantidad (0000190001: 5 · 0000190002: 4)', tab.filasPorRq[0].rqNumero === '0000190001' && tab.filasPorRq[0].cantidad === 5 && tab.filasPorRq[1].rqNumero === '0000190002' && tab.filasPorRq[1].cantidad === 4)
+check('F3 · trazabilidad: cada fila de la hoja 1 = suma de sus RQs en la hoja 2', tab.filasPorRq.filter((f) => f.op === '2026009001').reduce((s, f) => s + f.cantidad, 0) === tab.filas[0].cantidad && tab.filasPorRq.filter((f) => f.op === '2026009002').reduce((s, f) => s + f.cantidad, 0) === tab.filas[1].cantidad)
+check('F4 · sin Big Magic NO entra en la hoja Por RQ (99 invisible)', !tab.filasPorRq.some((f) => f.cantidad === 99))
+check('F5 · ordenada POR CÓDIGO (código del Tablero = sus RQ juntas)', tab.filasPorRq[0].sku === '118' && tab.filasPorRq[1].sku === '118')
+const aoaRq = tablaTableroPorRq('2026-11-10', ['T1'], tab.filasPorRq)
+check('F6 · título + FECHA/TURNO + cabecera con columna RQ', aoaRq[0][0] === 'CANTIDADES POR NÚMERO DE RQ — TRAZABILIDAD DEL TABLERO' && aoaRq[2][0] === 'FECHA: 2026-11-10 ' && aoaRq[3][0] === 'TURNO: T1' && JSON.stringify(aoaRq[5]) === JSON.stringify(['LINEA', 'PRODUCTO', 'OP', 'RQ', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD']))
+check('F7 · filas PLANAS (todo el valor en cada fila, filtrables en Excel)', aoaRq.length === 8 && aoaRq[6].every((v) => v !== '') && aoaRq[6][3] === '0000190001' && aoaRq[6][6] === 5 && aoaRq[7][3] === '0000190002' && aoaRq[7][6] === 4)
+check('F8 · merges SOLO título A1:G1', JSON.stringify(mergesTableroPorRq()) === JSON.stringify([{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }]))
+check('F9 · exportarExcelTablero pide filasPorRq (2 hojas: Tablero + Por RQ)', fs.readFileSync('src/lib/rackly/atencion-excel.ts', 'utf8').includes('filasPorRq: FilaTableroPorRq[]') && fs.readFileSync('src/lib/rackly/atencion-excel.ts', 'utf8').includes("book_append_sheet(wb, wsRq, 'Por RQ')"))
 
 console.log(`— excel tablero: ${ok} checks —`)
 if (process.exitCode) process.exit(1)

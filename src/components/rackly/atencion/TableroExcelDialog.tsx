@@ -77,9 +77,14 @@ export function TableroExcelDialog({
         })
         return
       }
-      const nombre = await exportarExcelTablero({ fecha, turnos, filas: tablero.filas })
+      const nombre = await exportarExcelTablero({
+        fecha,
+        turnos,
+        filas: tablero.filas,
+        filasPorRq: tablero.filasPorRq,
+      })
       toast.success(`Excel descargado: ${nombre}`, {
-        description: `${tablero.filas.length} fila(s) · ${tablero.tomasEnRango} salida(s) netas · ${fecha} · turnos ${turnos.join(' + ')}`,
+        description: `${tablero.filas.length} fila(s) · ${tablero.filasPorRq.length} RQ×código · ${tablero.tomasEnRango} salida(s) netas · ${fecha} · turnos ${turnos.join(' + ')}`,
       })
       onOpenChange(false)
     } catch (err: unknown) {

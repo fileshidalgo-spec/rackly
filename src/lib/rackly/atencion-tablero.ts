@@ -92,6 +92,24 @@ export type TableroAtenciones = {
   totalGeneral: number
   /** Tomas que pasaron el filtro (para el aviso «sin registros»). */
   tomasEnRango: number
+  /** 2026-12-07 (pedido del almacén): mismas tomas filtradas + gate Big
+   *  Magic, pero agrupadas POR NÚMERO DE RQ — hoja 2 «Por RQ» del Excel,
+   *  para trazar cada suma del Tablero hasta la RQ que la originó. */
+  filasPorRq: FilaTableroPorRq[]
+}
+
+/** Fila de la hoja 2 «Por RQ» (trazabilidad): UNA RQ × UN código. */
+export type FilaTableroPorRq = {
+  /** Nº de RQ visible (ej. 0000199885); «(sin RQ)» en huérfanas. */
+  rqNumero: string
+  linea: string
+  producto: string
+  op: string
+  sku: string
+  descripcion: string
+  /** Suma NETA (salidas − reversas) del código EN esa RQ. */
+  cantidad: number
+  numTomas: number
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -157,6 +175,12 @@ export function construirTablero(
     string,
     { linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number }
   >()
+  // Hoja 2 «Por RQ»: MISMA pasada, segunda acumulación por RQ×código
+  // (una sola iteración de tomas alimenta ambos niveles — sin re-leer).
+  const accRq = new Map<
+    string,
+    { rqNumero: string; linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number }
+  >()
 
   for (const t of datos.tomas) {
     const dia = fechaLimaISO(t.creadoEn)
@@ -175,6 +199,7 @@ export function construirTablero(
     const op = h ? h.ordenProduccion.trim() : ''
     const sku = t.codigo.trim().toUpperCase()
     const desc = it.descripcion.trim()
+    const rqNumero = h ? h.numeroRq.trim() : '(sin RQ)'
 
     const k = `${linea}\u0001${producto}\u0001${op}\u0001${sku}`
     let a = acc.get(k)
@@ -185,6 +210,18 @@ export function construirTablero(
     a.cant += t.cantidad
     a.n += 1
     if (desc && !a.desc) a.desc = desc
+
+    // «si en otro RQ hay otro 118 se pasa también a la suma»: en la hoja 1
+    // se SUMAN; aquí cada RQ deja su propia fila para trazar la suma.
+    const kRq = `${rqNumero}\u0001${op}\u0001${sku}`
+    let b = accRq.get(kRq)
+    if (!b) {
+      b = { rqNumero, linea, producto, op, sku, desc: '', cant: 0, n: 0 }
+      accRq.set(kRq, b)
+    }
+    b.cant += t.cantidad
+    b.n += 1
+    if (desc && !b.desc) b.desc = desc
   }
 
   const filas = Array.from(acc.values())
@@ -206,6 +243,27 @@ export function construirTablero(
         x.op.localeCompare(y.op, undefined, { numeric: true })
     )
 
+  // Hoja 2 «Por RQ»: ordenada POR CÓDIGO primero — cada código del Tablero
+  // tiene sus filas de RQ juntas, y su CANTIDAD del Tablero = la suma de
+  // esas filas (trazabilidad línea por línea).
+  const filasPorRq = Array.from(accRq.values())
+    .map<FilaTableroPorRq>((b) => ({
+      rqNumero: b.rqNumero,
+      linea: b.linea,
+      producto: b.producto,
+      op: b.op,
+      sku: b.sku,
+      descripcion: b.desc,
+      cantidad: Math.round(b.cant * 1000) / 1000,
+      numTomas: b.n,
+    }))
+    .sort(
+      (x, y) =>
+        x.sku.localeCompare(y.sku, undefined, { numeric: true }) ||
+        x.rqNumero.localeCompare(y.rqNumero, undefined, { numeric: true }) ||
+        x.op.localeCompare(y.op, undefined, { numeric: true }),
+    )
+
   const subtotales = new Map<string, number>()
   let total = 0
   let enRango = 0
@@ -216,5 +274,5 @@ export function construirTablero(
   }
   total = Math.round(total * 1000) / 1000
 
-  return { filas, subtotales, totalGeneral: total, tomasEnRango: enRango }
+  return { filas, filasPorRq, subtotales, totalGeneral: total, tomasEnRango: enRango }
 }

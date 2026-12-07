@@ -90,5 +90,14 @@ check('detalle: botón por ítem SOLO culminado (pendiente = 0), desktop + móvi
 check('detalle: tooltip del ítem explica la confirmación', detalle.includes('el movimiento de este artículo ya se realizó en Big Magic'))
 check('literal RQ nueva con cobertura en cero', fotoForm.includes('bigMagicOk: 0') && fotoForm.includes('bigMagicTotal: 0'))
 
+console.log('═══ Big Magic DEFINITIVO (2026-12-07 pedido del almacén) ═══')
+const migDef = leer('supabase/migrations/20261207_big_magic_definitivo.sql')
+check('RPC por artículo RECHAZA el desmarque (BIG_MAGIC_BLOQUEADO)', /BIG_MAGIC_BLOQUEADO\|La marca Big Magic es definitiva/.test(migDef))
+check('RPC masiva por RQ también bloquea el desmarque (guard en ambas)', (migDef.match(/BIG_MAGIC_BLOQUEADO/g) || []).length === 2)
+check('la reversa total sigue limpiando el check por UPDATE directo (v12 intacta, única vía de salida)', fs.existsSync(path.join(BASE, 'supabase/migrations/20261204_rq_revertir_big_magic_v12.sql')) && detalle.includes('una reversa'))
+check('UI: botón de ítem deshabilitado al estar marcado (desktop + móvil)', (detalle.match(/bigMagicCargando !== '' \|\| it\.bigMagicAtendido/g) || []).length === 2)
+check('UI: marcación masiva bloqueada cuando ya está TODOS marcados', detalle.includes("modoBigMagic === 'total') return") && detalle.includes("disabled={bigMagicCargando !== '' || modoBigMagic === 'total'}"))
+check('UI: títulos explican la marca definitiva (sin «clic para desmarcar»)', detalle.includes('marca DEFINITIVA') && !detalle.includes('clic para desmarcar'))
+
 console.log(`\n═══ RESULTADO: ${ok} checks OK ═══`)
 if (fails) { console.log(`═══ ${fails} FALLAS ═══`); process.exit(1) }

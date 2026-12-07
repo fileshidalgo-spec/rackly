@@ -11,6 +11,7 @@
  * 2026-12-07: columna «Revisado» — check INFORMATIVO de auditoría (el
  * supervisor marca que YA REVISÓ esa atención). No cambia cantidades ni
  * saldos; la escritura va por rq_toma_marcar_revisada (guard de roles).
+ * El check se PONE y se QUITA (toggle libre, pedido del almacén).
  * Quien no tiene permiso ve el estado (✓/—) pero sin poder marcarlo.
  *
  * Los datos los carga el padre (cache por ítem, refresco tras
@@ -79,7 +80,9 @@ export function RqDesgloseAtenciones({
               ? fechaHoraLima(t.revisadoEn)
               : { fecha: '', hora: '' }
             const titleRev = t.revisado
-              ? `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} (solo informativo)`
+              ? puedeRevisar && alMarcarRevisada
+                ? `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} — clic para QUITAR la marca (solo informativo)`
+                : `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} (solo informativo)`
               : puedeRevisar
                 ? 'Marcar como revisado (solo informativo — no cambia cantidades)'
                 : 'Pendiente de revisión (solo almacenero/supervisores/admin pueden marcarlo)'
@@ -108,9 +111,31 @@ export function RqDesgloseAtenciones({
                 <td className="py-1 pr-2">{turno || '—'}</td>
                 <td className="py-1" title={titleRev}>
                   {t.revisado ? (
-                    <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
-                      <Check className="h-3 w-3" /> {t.revisadoPor || 'SÍ'}
-                    </span>
+                    puedeRevisar && alMarcarRevisada ? (
+                      // 2026-12-07 (pedido del almacén): el check se PONE y se
+                      // QUITA — el badge es clickeable para desmarcar. La RPC
+                      // rq_toma_marcar_revisada(p_revisado=false) limpia el
+                      // check (revisado_por/en = vacío) sin tocar cantidades.
+                      <button
+                        type="button"
+                        disabled={marcando}
+                        aria-label="Quitar la marca de revisado"
+                        className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                        onClick={() => alMarcarRevisada(t, false)}
+                      >
+                        {marcando ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <>
+                            <Check className="h-3 w-3" /> {t.revisadoPor || 'SÍ'}
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
+                        <Check className="h-3 w-3" /> {t.revisadoPor || 'SÍ'}
+                      </span>
+                    )
                   ) : puedeRevisar && alMarcarRevisada ? (
                     <button
                       type="button"

@@ -257,6 +257,9 @@ export function tablaDashboard(
 // Suma de CANTIDAD. 2.ª iteración (2026-11-12): las filas ya vienen
 // SUMADAS por línea+sku (construirTablero) y SIN los totales de cada
 // línea — solo cierra con el TOTAL GENERAL.
+// 2026-12-07 (reporte del almacén: «sumando restando desde otros RQ»):
+// filas POR OP — columna OP entre PRODUCTO y CODIGO; el mismo código para
+// OPs distintas va en filas separadas, nunca se suman RQs de OPs distintas.
 // ═══════════════════════════════════════════════════════════════════
 
 export function nombreArchivoTablero(desde: string, hasta: string): string {
@@ -286,11 +289,12 @@ export function tablaTablero(
   filas2d.push([`FECHA: ${fecha} `])
   filas2d.push([`TURNO: ${turnos.join(' · ')}`])
   filas2d.push([])
-  filas2d.push(['LINEA', 'PRODUCTO', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD'])
+  filas2d.push(['LINEA', 'PRODUCTO', 'OP', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD'])
 
   // Grupos estilo tabla dinámica: la LÍNEA solo en la primera fila de su
   // grupo y el PRODUCTO solo cuando cambia dentro de la línea (las celdas
-  // se COMBINAN en mergesDeTablero).
+  // se COMBINAN en mergesDeTablero). La OP identifica la fila (2026-12-07:
+  // filas POR OP — no se suman RQs de OPs distintas).
   let lineaAnterior: string | null = null
   let productoAnterior: string | null = null
   for (const f of filas) {
@@ -299,6 +303,7 @@ export function tablaTablero(
     filas2d.push([
       nuevaLinea ? f.linea : '',
       nuevoProducto ? f.producto : '',
+      f.op,
       f.sku,
       f.descripcion,
       Math.round(f.cantidad * 1000) / 1000,
@@ -320,7 +325,7 @@ export type RangoCombinado = {
 }
 
 export function mergesDeTablero(filas: FilaTablero[]): RangoCombinado[] {
-  const merges: RangoCombinado[] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }]
+  const merges: RangoCombinado[] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }]
   const inicioDatos = 6 // fila 7 del Excel (encabezado en la 6)
   let i = 0
   while (i < filas.length) {
@@ -501,13 +506,13 @@ function aplicarEstilosTablero(
 ): void {
   const rango = XLSX.utils.decode_range((ws['!ref'] as string) || 'A1')
   for (let R = rango.s.r; R <= rango.e.r; R++) {
-    for (let C = rango.s.c; C <= 4; C++) {
+    for (let C = rango.s.c; C <= 5; C++) {
       const addr = XLSX.utils.encode_cell({ r: R, c: C })
       if (!(addr in ws)) continue
       const celda = ws[addr] as Celda
       if (R === 0) celda.s = EST.titulo
       else if (R === 5) celda.s = EST.cabTabla
-      else if (C === 4 && R >= 6) {
+      else if (C === 5 && R >= 6) {
         celda.s = {
           font: { sz: 10 },
           alignment: { horizontal: 'right', vertical: 'center' },
@@ -519,6 +524,7 @@ function aplicarEstilosTablero(
   ws['!cols'] = [
     { wch: 21.71 },
     { wch: 78.57 },
+    { wch: 13.29 },
     { wch: 11.29 },
     { wch: 62.57 },
     { wch: 16.86 },

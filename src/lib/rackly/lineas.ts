@@ -197,10 +197,27 @@ export type OpcionLineaFiltro = {
 }
 
 /**
+ * Pedido del usuario (2026-12-07, captura del desplegable del panel):
+ * «borra todos los seleccionado de la lista desplegable» — los grupos
+ * «Tanques de…» (isotónicas / néctar / azúcar líquida) y «(sin línea)»
+ * NO se ofrecen como opciones del filtro. claveLineaFiltro SIGUE
+ * agrupando esos valores por dentro (los RQs existen y se muestran),
+ * pero desaparecen del desplegable: siguen accesibles por búsqueda y
+ * por los demás filtros (estado, turno, fecha). NO se borran datos.
+ */
+const OPCIONES_OCULTAS_FILTRO: ReadonlySet<string> = new Set([
+  LINEA_SIN_VALOR,
+  'Tanques de isotónicas',
+  'Tanques de néctar',
+  'Tanques de azúcar líquida',
+])
+
+/**
  * Agrupa valores crudos de línea en opciones de filtro (PURO):
  * orden canónico primero (Línea 1→20, Materiales auxiliares, Jarabe),
  * luego resto alfabético y «(sin línea)» al final. Solo aparecen grupos
- * con datos — el desplegable nunca ofrece líneas vacías.
+ * con datos — el desplegable nunca ofrece líneas vacías. 2026-12-07:
+ * además EXCLUYE las opciones ocultas del pedido del usuario.
  */
 export function construirOpcionesLinea(
   valores: (string | null | undefined)[]
@@ -214,12 +231,14 @@ export function construirOpcionesLinea(
     if (raw && !g.raws.includes(raw)) g.raws.push(raw)
     grupos.set(clave, g)
   }
-  const opciones = [...grupos.entries()].map(([clave, g]) => ({
-    clave,
-    etiqueta: clave,
-    raws: g.raws,
-    n: g.n,
-  }))
+  const opciones = [...grupos.entries()]
+    .map(([clave, g]) => ({
+      clave,
+      etiqueta: clave,
+      raws: g.raws,
+      n: g.n,
+    }))
+    .filter((o) => !OPCIONES_OCULTAS_FILTRO.has(o.clave))
   opciones.sort((a, b) => {
     if (a.clave === LINEA_SIN_VALOR) return 1
     if (b.clave === LINEA_SIN_VALOR) return -1

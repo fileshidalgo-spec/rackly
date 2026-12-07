@@ -8,6 +8,12 @@
  * TURNO y columnas: LINEA | PRODUCTO | sku | DESCRIPCION | Suma de
  * CANTIDAD. Este módulo genera ESO desde el app.
  *
+ * 2026-12-07: la fila es POR OP (orden de producción) — el reporte del
+ * almacén de que el Excel «suma/resta desde otros RQ» venía del agrupado
+ * viejo (linea+sku con producto «dominante»), que fusionaba hasta 30 RQs
+ * en una fila inservible para cuadrar con el ERP. Ahora cada fila es de
+ * UNA OP y trae su OP en el Excel (columna OP).
+ *
  * Fuente de verdad: el LEDGER de salidas (rq_atencion_tomas) — cada
  * atención física de la RQ deja una fila con fecha/hora (creado_en) y
  * cantidad con signo (positivo = salida · negativo = reversa). El tablero
@@ -50,16 +56,18 @@ import { claveOrdenLinea, lineaParaAgrupar } from '@/lib/rackly/lineas'
 export type FilaTablero = {
   /** Línea (normalizada para agrupar; históricos sin mapeo quedan tal cual). */
   linea: string
-  /** Producto de la OP de la RQ (o MATERIALES AUXILIARES / (sin producto)).
-   *  Pedido 2026-11-12: el mismo CÓDIGO se suma en UNA fila por línea —
-   *  cuando el código salió para varios productos se muestra el dominante
-   *  (el de mayor cantidad neta; empate → alfabético). */
+  /** Producto de la OP de la RQ (o MATERIALES AUXILIARES / (sin producto)). */
   producto: string
+  /** Nº de la OP (orden de producción) de la fila — trazabilidad vs ERP.
+   *  2026-12-07: el almacén reportó «sumando restando desde otros RQ» —
+   *  cada fila es AHORA de UNA OP: el mismo código para OPs distintas va
+   *  en filas separadas (jamás se suman RQs de OPs distintas). */
+  op: string
   /** Código del material (sku). */
   sku: string
   /** Descripción del material (la más reciente entre las tomas). */
   descripcion: string
-  /** Suma NETA de cantidades (salidas − reversas) del código EN la línea. */
+  /** Suma NETA de cantidades (salidas − reversas) del código EN la línea/OP. */
   cantidad: number
   /** Nº de tomas (salidas + reversas) que forman la fila. */
   numTomas: number
@@ -130,11 +138,13 @@ export function productoDeRq(rq: ReporteRq | undefined, linea: string): string {
 
 /**
  * Construye el tablero: filtra tomas por FECHA de salida (Lima) + TURNOS,
- * resuelve línea/producto desde la RQ y agrupa neto por línea+sku —
- * pedido 2026-11-12: «haga la suma de los artículos del mismo código
- * atendido en cada línea» (el producto ya NO divide filas; se muestra el
- * dominante). Orden: Línea 1→20, Materiales auxiliares, Jarabe, luego
- * valores históricos sin mapeo alfabéticos; dentro: producto, sku.
+ * resuelve línea/producto/OP desde la RQ y agrupa neto por línea+producto
+ * +OP+sku. 2026-12-07 (reporte del almacén: «datos errados / sumando
+ * restando desde otros RQ»): la fila agrupa SOLO la MISMA OP — el código
+ * atendido para OPs distintas ya NO se suma en una fila (el agrupado viejo
+ * fusionaba hasta 30 RQs con un producto «dominante», inservible para
+ * cuadrar contra el ERP). Orden: Línea 1→20, Materiales auxiliares, Jarabe,
+ * luego valores históricos sin mapeo alfabéticos; dentro: producto, sku, op.
  */
 export function construirTablero(
   datos: Pick<DatosReporte, 'rqs' | 'items' | 'tomas'>,
@@ -145,7 +155,7 @@ export function construirTablero(
 
   const acc = new Map<
     string,
-    { linea: string; sku: string; desc: string; cant: number; n: number; prods: Map<string, number> }
+    { linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number }
   >()
 
   for (const t of datos.tomas) {
@@ -162,38 +172,26 @@ export function construirTablero(
     const h = rq.get(t.rqId)
     const linea = h ? lineaParaAgrupar(h.linea) : '(sin RQ)'
     const producto = h ? productoDeRq(h, linea) : '(sin RQ)'
+    const op = h ? h.ordenProduccion.trim() : ''
     const sku = t.codigo.trim().toUpperCase()
     const desc = it.descripcion.trim()
 
-    const k = `${linea}\u0001${sku}`
+    const k = `${linea}\u0001${producto}\u0001${op}\u0001${sku}`
     let a = acc.get(k)
     if (!a) {
-      a = { linea, sku, desc: '', cant: 0, n: 0, prods: new Map() }
+      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0 }
       acc.set(k, a)
     }
     a.cant += t.cantidad
     a.n += 1
-    a.prods.set(producto, (a.prods.get(producto) ?? 0) + t.cantidad)
     if (desc && !a.desc) a.desc = desc
-  }
-
-  /** Producto dominante: mayor cantidad neta; empate → alfabético. */
-  const productoDominante = (prods: Map<string, number>): string => {
-    let mejor = ''
-    let cantMejor = -Infinity
-    for (const [p, c] of prods) {
-      if (c > cantMejor || (c === cantMejor && p < mejor)) {
-        mejor = p
-        cantMejor = c
-      }
-    }
-    return mejor
   }
 
   const filas = Array.from(acc.values())
     .map<FilaTablero>((a) => ({
       linea: a.linea,
-      producto: productoDominante(a.prods),
+      producto: a.producto,
+      op: a.op,
       sku: a.sku,
       descripcion: a.desc,
       cantidad: Math.round(a.cant * 1000) / 1000,
@@ -204,7 +202,8 @@ export function construirTablero(
         claveOrdenLinea(x.linea)[0] - claveOrdenLinea(y.linea)[0] ||
         claveOrdenLinea(x.linea)[1].localeCompare(claveOrdenLinea(y.linea)[1]) ||
         x.producto.localeCompare(y.producto) ||
-        x.sku.localeCompare(y.sku, undefined, { numeric: true })
+        x.sku.localeCompare(y.sku, undefined, { numeric: true }) ||
+        x.op.localeCompare(y.op, undefined, { numeric: true })
     )
 
   const subtotales = new Map<string, number>()

@@ -91,21 +91,26 @@ const valores = [
   'Jarabe', 'JARABES', 'TANQUES DE JARABE GASEOSA', // → Jarabe (3)
   'Línea 1', 'LINEA 1 (INDONESIA)', 'L1', // → Línea 1 (3)
   'TANQUES DE NECTAR', 'TANQUES DE NECTAR', // → Tanques de néctar (2)
+  'TANQUES DE AZUCAR LIQUIDA', '0 TANQUE DE ISOTONICAS', // → ocultos (2026-12-07)
   '', '', null, undefined, // → (sin línea) (4)
 ]
 const ops = construirOpcionesLinea(valores)
 const op = (c) => ops.find((o) => o.clave === c)
 
-check('un grupo por etiqueta canónica (5 grupos)', ops.length === 5)
+// 2026-12-07 (pedido del usuario): «borra todos los seleccionado de la
+// lista desplegable» — Tanques de… y (sin línea) NO se ofrecen.
+check('opciones visibles = 3 (ocultas excluidas)', ops.length === 3)
 check('«Línea 13» junta 4 crudos', op('Línea 13').n === 4 && op('Línea 13').raws.length === 4)
 check('«Jarabe» junta 3 crudos', op('Jarabe').n === 3)
-check('«(sin línea)» cuenta NULL/vacío', op(LINEA_SIN_VALOR).n === 4)
-check('raws excluyen vacío (4 grupos con valores, sin línea sin raws)', op(LINEA_SIN_VALOR).raws.length === 0)
+check('«Tanques de néctar» NO aparece en el desplegable', op('Tanques de néctar') === undefined)
+check('«Tanques de azúcar líquida» NO aparece', op('Tanques de azúcar líquida') === undefined)
+check('«Tanques de isotónicas» NO aparece', op('Tanques de isotónicas') === undefined)
+check('«(sin línea)» NO aparece', op(LINEA_SIN_VALOR) === undefined)
 check('sin duplicados en raws', new Set(op('Línea 13').raws).size === 4)
 
 const claves = ops.map((o) => o.clave)
 check('canónicas primero, orden numérico', claves.indexOf('Línea 1') < claves.indexOf('Línea 13') && claves.indexOf('Línea 13') < claves.indexOf('Jarabe'))
-check('«(sin línea)» al final', claves[claves.length - 1] === LINEA_SIN_VALOR)
+check('última opción = Jarabe (las ocultas ya no cierran la lista)', claves[claves.length - 1] === 'Jarabe')
 
 // ═══════════════════════════════════════════════════════════════════
 // 3) coincideFiltroRal — el RAL se filtra por la MISMA clave agrupada

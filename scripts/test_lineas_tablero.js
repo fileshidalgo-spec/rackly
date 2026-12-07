@@ -133,19 +133,21 @@ const tomas = [
 const datos = { rqs, items, tomas, vencimientos: new Map() }
 
 const t = construirTablero(datos, { desde: '2026-11-10', hasta: '2026-11-10', turnos: ['T1', 'T2'] })
-// 2.ª iteración (pedido 2026-11-12): el MISMO código se suma en UNA fila
-// por línea — sku 118 salió para SPORADE (10) y VOLT (7) → una fila de 17.
-check('B13 · suma el mismo código en la línea: sku 118 neto 17 (10 SPORADE + 7 VOLT)',
-  t.filas.some((f) => f.linea === 'Línea 2' && f.sku === '118' && f.cantidad === 17))
-check('B14 · producto dominante: SPORADE (10 > 7) en la fila sumada',
-  t.filas.filter((f) => f.linea === 'Línea 2').length === 1 &&
-  t.filas[0].producto === 'SPORADE TROPICAL')
-check('B14b · numTomas de la fila sumada = 5 (4 SPORADE + 1 VOLT)', t.filas[0].numTomas === 5)
+// 2026-12-07 (reporte del almacén: «sumando restando desde otros RQ»):
+// cada fila es de UNA OP — sku 118 salió para SPORADE/OP-1 (10) y
+// VOLT/OP-2 (7) → DOS filas separadas, cada una cuadrable con el ERP.
+const f118 = t.filas.filter((f) => f.linea === 'Línea 2' && f.sku === '118')
+check('B13 · mismo código, OPs distintas → filas SEPARADAS (no se suman)', f118.length === 2)
+check('B14 · cada fila con su producto y OP (sin «dominante»)',
+  f118.some((f) => f.producto === 'SPORADE TROPICAL' && f.op === 'OP-1' && f.cantidad === 10) &&
+  f118.some((f) => f.producto === 'VOLT ORIGINAL' && f.op === 'OP-2' && f.cantidad === 7))
+check('B14b · numTomas por fila: 4 (SPORADE, con reversa) y 1 (VOLT)',
+  f118.find((f) => f.op === 'OP-1').numTomas === 4 && f118.find((f) => f.op === 'OP-2').numTomas === 1)
 check('B15 · agrupa: AUXILIARES → Materiales auxiliares + producto MATERIALES AUXILIARES', t.filas.some((f) => f.linea === 'Materiales auxiliares' && f.producto === 'MATERIALES AUXILIARES' && f.cantidad === 2))
 check('B16 · excluye lo fuera de rango (99 no entra)', !t.filas.some((f) => f.cantidad === 99))
 check('B17 · tomasEnRango = 6', t.tomasEnRango === 6)
 check('B18 · totalGeneral = 19', t.totalGeneral === 19)
-check('B19 · subtotal Línea 2 = 17', t.subtotales.get('Línea 2') === 17)
+check('B19 · subtotal Línea 2 = 17 (10 OP-1 + 7 OP-2)', t.subtotales.get('Línea 2') === 17)
 check('B20 · orden: Línea 2 antes que Materiales auxiliares', t.filas[0].linea === 'Línea 2')
 
 const t1solo = construirTablero(datos, { desde: '2026-11-10', hasta: '2026-11-10', turnos: ['T1'] })
@@ -154,8 +156,11 @@ check('B22 · filtro turno T1: VOLT (T2) no entra', !t1solo.filas.some((f) => f.
 check('B23 · filtro turno T1: auxiliares (T2) no entra', !t1solo.filas.some((f) => f.linea === 'Materiales auxiliares'))
 
 const tRango = construirTablero(datos, { desde: '2026-11-10', hasta: '2026-11-11', turnos: ['T1', 'T2'] })
-// rango ampliado: sku 118 = 10 (SPORADE) + 99 (fuera de rango antes) + 7 (VOLT) = 116
-check('B24 · rango ampliado suma todo el sku 118 en una fila (neto 116)', tRango.filas.some((f) => f.linea === 'Línea 2' && f.cantidad === 116))
+// rango ampliado: la toma 99 (día 11) es de la MISMA RQ/OP-1 → su fila
+// sube a 109; VOLT/OP-2 sigue 7 en su propia fila (netos por OP).
+check('B24 · rango ampliado: OP-1 = 109 (10 + 99 mismo día siguiente) y OP-2 = 7 separado',
+  tRango.filas.some((f) => f.linea === 'Línea 2' && f.op === 'OP-1' && f.cantidad === 109) &&
+  tRango.filas.some((f) => f.linea === 'Línea 2' && f.op === 'OP-2' && f.cantidad === 7))
 
 const tRqBorrada = construirTablero(
   { rqs, items, tomas: [{ ...tomaDe('2026-11-10T15:00:00Z'), rqId: 'rq-eliminada' }], vencimientos: new Map() },
@@ -175,8 +180,24 @@ check('B28 · tomasEnRango cuenta SOLO confirmadas = 6 (ni AC-999 ni huérfana)'
   t.tomasEnRango === 6)
 check('B29 · totalGeneral = 19 (sin los no confirmados)', t.totalGeneral === 19)
 const tBmRango = construirTablero(datos, { desde: '2026-11-09', hasta: '2026-11-11', turnos: ['T1', 'T2'] })
-check('B30 · rango ampliado con el gate: sku 118 = 116 (10 SPORADE + 99 día 11 + 7 VOLT)',
-  tBmRango.filas.some((f) => f.linea === 'Línea 2' && f.sku === '118' && f.cantidad === 116))
+check('B30 · rango ampliado con el gate: OP-1 = 109 y OP-2 = 7 (por OP, nunca 116 en una fila)',
+  tBmRango.filas.some((f) => f.linea === 'Línea 2' && f.op === 'OP-1' && f.cantidad === 109) &&
+  tBmRango.filas.some((f) => f.linea === 'Línea 2' && f.op === 'OP-2' && f.cantidad === 7))
+
+// ── B.4 Varias RQs de la MISMA OP SÍ se suman en una fila ─────────────
+const rqFix = (id, op) => ({ ...rqs[0], id, numeroRq: id, ordenProduccion: op })
+const itFix = (id, rqId) => ({ ...items[0], id, rqId, bigMagicAt: '2026-11-10T14:00:00Z', bigMagicPor: 'Germán' })
+const tMerge = construirTablero(
+  { rqs: [rqFix('rq-a', 'OP-9'), rqFix('rq-b', 'OP-9')],
+    items: [itFix('it-a', 'rq-a'), itFix('it-b', 'rq-b')],
+    tomas: [
+      { ...tomaDe('2026-11-10T15:00:00Z'), rqId: 'rq-a', itemId: 'it-a', cantidad: 3 },
+      { ...tomaDe('2026-11-10T16:00:00Z'), rqId: 'rq-b', itemId: 'it-b', cantidad: 4 },
+    ],
+    vencimientos: new Map() },
+  { desde: '2026-11-10', hasta: '2026-11-10', turnos: ['T1'] }
+)
+check('B31 · dos RQs de la MISMA OP → UNA fila (misma OP sí se suma)', tMerge.filas.length === 1 && tMerge.filas[0].cantidad === 7 && tMerge.filas[0].op === 'OP-9')
 
 console.log(`— lineas+tablero: ${ok} checks —`)
 if (process.exitCode) process.exit(1)

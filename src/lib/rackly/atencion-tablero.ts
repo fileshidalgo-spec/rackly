@@ -40,6 +40,12 @@
  *              informa a gerencia; así el tablero siempre cuadra con el
  *              ERP. Una reversa TOTAL limpia el check (v12 de
  *              rq_revertir_item) para que ledger y check no diverjan.
+ *   · PARCIALES REVISADOS (pedido del almacén 2026-12-08 — asas RQ
+ *              0000200055): los artículos aún SIN Big Magic también
+ *              informan sus salidas con el check «Revisado» del supervisor
+ *              (tomas revisadas) aunque la atención siga En proceso, más
+ *              sus reversas; las salidas sin revisar del mismo ítem siguen
+ *              fuera hasta que se revisen o llegue el check de Big Magic.
  *
  * PURO (sin red): testeable con esbuild+node. Solo el Excel toca el
  * navegador (exportarExcelTablero en atencion-excel.ts).
@@ -210,6 +216,14 @@ export function construirTablero(
     { rqNumero: string; linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number }
   >()
 
+  // 2026-12-08: gate por ÍTEM de los parciales revisados — el ítem entra
+  // (en modo revisado) solo si TIENE al menos una salida revisada en el
+  // ledger; evita filas de solo-reversas de atenciones nunca revisadas.
+  const itemsConRevisada = new Set<string>()
+  for (const t of datos.tomas) {
+    if (t.cantidad > 0 && t.revisado) itemsConRevisada.add(t.itemId)
+  }
+
   for (const t of datos.tomas) {
     const dia = fechaLimaISO(t.creadoEn)
     if (!dia || dia < filtro.desde || dia > filtro.hasta) continue
@@ -218,8 +232,20 @@ export function construirTablero(
     // Gate BIG MAGIC (pedido gerencia 2026-12-04): solo artículos con el
     // check de confirmación (big_magic_at). Una toma huérfana (ítem ya no
     // existe) tampoco se informa: no se puede confirmar.
+    // 2026-12-08 (pedido del almacén — asas de la RQ 0000200055): los
+    // PARCIALES REVISADOS también entran — si el ítem aún no tiene Big
+    // Magic, cuentan sus salidas con el check «Revisado» del supervisor
+    // (p. ej. asas: 10,000 atendidos y revisados con 6,000 pendientes) y
+    // sus reversas; las salidas SIN revisar del mismo ítem siguen fuera.
     const it = item.get(t.itemId)
-    if (!it || !it.bigMagicAt) continue
+    if (!it) continue
+    if (!it.bigMagicAt) {
+      if (!itemsConRevisada.has(t.itemId)) continue // sin BM y nada revisado
+      if (t.cantidad > 0 && !t.revisado) continue // salida aún sin revisar
+      // Las reversas del ítem siempre restan (conservador: el material
+      // devuelto nunca se informa como atendido, aunque su toma original
+      // haya quedado revisada).
+    }
 
     const h = rq.get(t.rqId)
     const linea = h ? lineaParaAgrupar(h.linea) : '(sin RQ)'

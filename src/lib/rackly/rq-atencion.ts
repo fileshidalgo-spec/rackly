@@ -871,11 +871,19 @@ export type TomaLedger = {
   /** T1/T2 del turno registrado por el trigger ('' = históricos previos al FIX 2026-11-12: derivar de la hora). */
   turno: string
   /** Check INFORMATIVO «Revisado» (2026-12-07): marca de auditoría del
-   *  supervisor — no cambia cantidades ni saldos (rq_toma_marcar_revisada). */
+   *  supervisor — no cambia cantidades ni saldos (rq_toma_marcar_revisada).
+   *  2026-12-08: el tablero por líneas TAMBIÉN informa las salidas revisadas
+   *  de artículos aún sin Big Magic (parciales revisados). */
   revisado: boolean
   revisadoPor: string
   /** ISO de la BD ('' = sin revisar). */
   revisadoEn: string
+  /** v11 (2026-12-08): la decisión de vencimiento de ESTA atención — cada
+   *  línea conserva la suya (atender en 2 tramos con fechas distintas ya NO
+   *  sobrescribe la primera). null/false = históricos sin decisión propia →
+   *  el desglose cae al badge del ítem (referencia). */
+  fechaVencimiento: string | null
+  sinVencimiento: boolean
 }
 
 /** Agrupación por posición para la vista «Revisar». */
@@ -930,6 +938,11 @@ export async function listarTomasDeItem(itemId: string): Promise<TomaLedger[]> {
     revisado: r.revisado === true,
     revisadoPor: str(r.revisado_por),
     revisadoEn: str(r.revisado_en),
+    fechaVencimiento:
+      r.fecha_vencimiento === null || r.fecha_vencimiento === undefined
+        ? null
+        : String(r.fecha_vencimiento).slice(0, 10),
+    sinVencimiento: r.sin_vencimiento === true,
   }))
 }
 

@@ -199,5 +199,47 @@ const tMerge = construirTablero(
 )
 check('B31 · dos RQs de la MISMA OP → UNA fila (misma OP sí se suma)', tMerge.filas.length === 1 && tMerge.filas[0].cantidad === 7 && tMerge.filas[0].op === 'OP-9')
 
+// ── B.5 Parciales REVISADOS (pedido del almacén 2026-12-08 — asas de la
+// RQ 0000200055: 10,000 atendidos y revisados con 6,000 pendientes) ─────
+// Ítems aún SIN Big Magic informan sus salidas con el check «Revisado».
+const rqAsas = { ...rqs[0], id: 'rq-asas', numeroRq: '0000200055', ordenProduccion: 'OP-14', productoDescripcion: 'CELDO AGUA 7000 ML 2 PACK', linea: 'LINEA 14' }
+const itAsas = { ...items[0], id: 'it-asas', rqId: 'rq-asas', codigo: '595', descripcion: 'ASAS PARA BOTELLÓN 7 LITROS (A)', cantidad: 16000, cantidadAtendida: 10000, bigMagicAt: '', bigMagicPor: '' }
+const tParcial = construirTablero(
+  { rqs: [rqAsas], items: [itAsas],
+    tomas: [
+      // 10,000 REVISADOS por el supervisor → ENTRA sin Big Magic
+      { ...tomaDe('2026-11-10T15:00:00Z'), rqId: 'rq-asas', itemId: 'it-asas', codigo: '595', cantidad: 10000, revisado: true, revisadoPor: 'Germán' },
+      // 6,000 AÚN sin revisar → NO cuenta (el ítem no tiene Big Magic)
+      { ...tomaDe('2026-11-10T16:00:00Z'), rqId: 'rq-asas', itemId: 'it-asas', codigo: '595', cantidad: 6000 },
+    ],
+    vencimientos: new Map() },
+  { desde: '2026-11-10', hasta: '2026-11-10', turnos: ['T1'] }
+)
+check('B32 · parcial revisado ENTRA sin Big Magic (asas 10,000)', tParcial.filas.length === 1 && tParcial.filas[0].cantidad === 10000)
+check('B33 · la salida SIN revisar del mismo ítem no cuenta (solo 1 toma)', tParcial.filas[0].numTomas === 1)
+check('B36 · hoja 2 «Por RQ» traza el parcial revisado (10,000 en 0000200055)', tParcial.filasPorRq.length === 1 && tParcial.filasPorRq[0].cantidad === 10000 && tParcial.filasPorRq[0].rqNumero === '0000200055')
+// La reversa de una revisada resta (material devuelto nunca se informa).
+const tRevAsas = construirTablero(
+  { rqs: [rqAsas], items: [itAsas],
+    tomas: [
+      { ...tomaDe('2026-11-10T15:00:00Z'), rqId: 'rq-asas', itemId: 'it-asas', codigo: '595', cantidad: 10000, revisado: true },
+      { ...tomaDe('2026-11-10T16:30:00Z'), rqId: 'rq-asas', itemId: 'it-asas', codigo: '595', cantidad: -10000, origen: 'reversa' },
+    ],
+    vencimientos: new Map() },
+  { desde: '2026-11-10', hasta: '2026-11-10', turnos: ['T1'] }
+)
+check('B34 · reversa de la revisada resta (neto 0)', tRevAsas.filas.length === 1 && tRevAsas.filas[0].cantidad === 0)
+// Sin NINGUNA revisada → nada entra (ni salidas ni reversas sueltas).
+const tSinRev = construirTablero(
+  { rqs: [rqAsas], items: [itAsas],
+    tomas: [
+      { ...tomaDe('2026-11-10T15:00:00Z'), rqId: 'rq-asas', itemId: 'it-asas', codigo: '595', cantidad: 6000 },
+      { ...tomaDe('2026-11-10T16:30:00Z'), rqId: 'rq-asas', itemId: 'it-asas', codigo: '595', cantidad: -6000, origen: 'reversa' },
+    ],
+    vencimientos: new Map() },
+  { desde: '2026-11-10', hasta: '2026-11-10', turnos: ['T1'] }
+)
+check('B35 · ítem sin revisadas ni BM → nada entra (ni reversas sueltas)', tSinRev.filas.length === 0)
+
 console.log(`— lineas+tablero: ${ok} checks —`)
 if (process.exitCode) process.exit(1)

@@ -65,7 +65,7 @@ export function RqDesgloseAtenciones({
   }
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[560px] text-[11px]">
+      <table className="w-full min-w-[640px] text-[11px]">
         <thead>
           <tr className="text-left text-slate-400">
             <th className="py-1 pr-2 font-semibold">Fecha</th>
@@ -75,6 +75,7 @@ export function RqDesgloseAtenciones({
             <th className="py-1 pr-2 font-semibold">Origen</th>
             <th className="py-1 pr-2 font-semibold">Ubicación</th>
             <th className="py-1 pr-2 font-semibold">Turno</th>
+            <th className="py-1 pr-2 font-semibold">Vencimiento</th>
             <th className="py-1 font-semibold">Revisado</th>
           </tr>
         </thead>
@@ -121,6 +122,28 @@ export function RqDesgloseAtenciones({
                   {t.ubicacion || '—'}
                 </td>
                 <td className="py-1 pr-2">{turno || '—'}</td>
+                {/* v11 (2026-12-08): la decisión de vencimiento de ESTA
+                    atención — cada línea conserva la suya (atender el mismo
+                    artículo en 2 tramos con fechas distintas ya no pierde la
+                    primera). Históricos sin decisión propia no muestran nada:
+                    el badge del ítem sigue siendo la referencia. */}
+                <td className="py-1 pr-2 whitespace-nowrap">
+                  {t.sinVencimiento ? (
+                    <span
+                      className="inline-flex items-center rounded border border-slate-300 px-1 py-0 text-[9px] font-semibold text-slate-600"
+                      title="Esta atención se despachó sin fecha de vencimiento"
+                    >
+                      Sin vencimiento
+                    </span>
+                  ) : t.fechaVencimiento ? (
+                    <span
+                      className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1 py-0 text-[9px] font-semibold text-amber-700"
+                      title="Fecha de vencimiento registrada en esta atención"
+                    >
+                      Vence: {t.fechaVencimiento}
+                    </span>
+                  ) : null}
+                </td>
                 <td className="py-1" title={titleRev}>
                   {t.revisado ? (
                     puedeRevisar && alMarcarRevisada && !bloqueadoPorBigMagic ? (

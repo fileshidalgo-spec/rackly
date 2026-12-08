@@ -132,5 +132,35 @@ check('F7 · filas PLANAS (todo el valor en cada fila, filtrables en Excel)', ao
 check('F8 · merges SOLO título A1:G1', JSON.stringify(mergesTableroPorRq()) === JSON.stringify([{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }]))
 check('F9 · exportarExcelTablero pide filasPorRq (2 hojas: Tablero + Por RQ)', fs.readFileSync('src/lib/rackly/atencion-excel.ts', 'utf8').includes('filasPorRq: FilaTableroPorRq[]') && fs.readFileSync('src/lib/rackly/atencion-excel.ts', 'utf8').includes("book_append_sheet(wb, wsRq, 'Por RQ')"))
 
+// ── G. RAL → «Materiales auxiliares» (2026-12-08 pedido del almacén):
+// «en el archivo que se descarga de tablero por línea no me aparecen los
+// datos de los RAL; debería jalarlo como materiales auxiliares que está
+// en la lista de líneas». Los RAL (rals/ral_items) NO pasan por el ledger
+// rq_atencion_tomas → el tablero los ignora. Ahora entran vía
+// datos.salidasRal (cargarSalidasRalTablero) como UNA fila por ítem
+// culminado: cantidad NETA, gate Big Magic de la CABECERA del RAL,
+// OP = Nº de DOCUMENTO del RAL y turno del RAL (o derivado de la hora).
+const tabG = construirTablero(
+  {
+    rqs: [], items: [], tomas: [],
+    salidasRal: [
+      { codigo: 'aux-9', descripcion: 'ALCALINO', cantidad: 4, atendidoEn: '2026-11-10T15:00:00Z', turno: 'T1', linea: 'Materiales auxiliares', documento: '8674', bigMagicOk: true },
+      { codigo: 'aux-9', descripcion: 'ALCALINO', cantidad: 3, atendidoEn: '2026-11-10T16:00:00Z', turno: '', linea: 'auxiliares', documento: '8676', bigMagicOk: true },
+      { codigo: 'aux-9', descripcion: 'ALCALINO', cantidad: 2, atendidoEn: '2026-11-10T17:00:00Z', turno: 'T1', linea: 'Materiales auxiliares', documento: '8677', bigMagicOk: false },
+      { codigo: 'aux-9', descripcion: 'ALCALINO', cantidad: 1, atendidoEn: '2026-11-11T15:00:00Z', turno: 'T1', linea: 'Materiales auxiliares', documento: '8678', bigMagicOk: true },
+    ],
+  },
+  { desde: '2026-11-10', hasta: '2026-11-10', turnos: ['T1'] }
+)
+check('G1 · RAL entra como «Materiales auxiliares» + producto MATERIALES AUXILIARES', tabG.filas.length === 2 && tabG.filas.every((f) => f.linea === 'Materiales auxiliares' && f.producto === 'MATERIALES AUXILIARES'))
+check('G2 · OP de la fila = Nº de DOCUMENTO del RAL (8674 · 8676) — trazabilidad ERP', tabG.filas[0].op === '8674' && tabG.filas[1].op === '8676')
+check('G3 · gate Big Magic de la cabecera: el RAL sin BM NO entra (8677 invisible)', !tabG.filas.some((f) => f.op === '8677'))
+check('G4 · filtro de fecha Lima: la salida del 11/11 queda fuera (8678)', !tabG.filas.some((f) => f.op === '8678'))
+check('G5 · línea variante «auxiliares» normaliza a la canónica', tabG.filas.every((f) => f.linea === 'Materiales auxiliares') && tabG.filasPorRq.every((f) => f.linea === 'Materiales auxiliares'))
+check('G6 · hoja Por RQ: el documento del RAL hace de RQ (8674: 4 · 8676: 3)', tabG.filasPorRq.length === 2 && tabG.filasPorRq[0].rqNumero === '8674' && tabG.filasPorRq[0].cantidad === 4 && tabG.filasPorRq[1].rqNumero === '8676' && tabG.filasPorRq[1].cantidad === 3)
+check('G7 · orden del tablero: Materiales auxiliares queda en su puesto canónico (tras las líneas 1-20)', claveOrden(tabG.filas[0].linea))
+function claveOrden(l) { const { claveOrdenLinea } = require('../src/lib/rackly/lineas'); return claveOrdenLinea(l)[0] === 0 }
+check('G8 · cargador RAL→tablero existe con gate/inner-join correctos', fs.readFileSync('src/lib/rackly/ral.ts', 'utf8').includes("ral:rals!inner(turno, linea, documento, big_magic_atendido)") && fs.readFileSync('src/lib/rackly/ral.ts', 'utf8').includes(".gt('cantidad_atendida', 0)"))
+
 console.log(`— excel tablero: ${ok} checks —`)
 if (process.exitCode) process.exit(1)

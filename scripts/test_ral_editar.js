@@ -31,6 +31,13 @@ function check(nombre, cond) {
 
 const USUARIO = { id: 'u-1', nombre: 'MIGUEL', correo: 'm@pe.pe' }
 
+// ── 0. Guard EN LA BD (2026-12-08, QA del almacén): la UI ya rechaza
+// cantidad < atendida (validarEdicionRal), pero la RPC ral_editar no lo
+// revalidaba — así quedaron 7 ítems con cantidad_atendida > cantidad.
+// La migración inyecta el guard en la función REAL de producción.
+const migGuard = require('fs').readFileSync('supabase/migrations/20261208_ral_editar_guard_atendida.sql', 'utf8')
+check('C1 · migración: la RPC ral_editar rechaza cantidad < cantidad_atendida (RAL_CANTIDAD_MENOR)', /RAL_CANTIDAD_MENOR\|/.test(migGuard) && migGuard.includes('v_cant < v_item.cantidad_atendida'))
+
 // ── fixtures ──
 const itemA = { id: 'ia', ralId: 'r1', orden: 0, codigo: 'AC-101', descripcion: 'ALCALINO', unidad: 'UN', centroCostos: 'CC-1', cantidad: 10, cantidadAtendida: 0, usuarioAtencion: '', atendidoEn: '' }
 const itemB = { id: 'ib', ralId: 'r1', orden: 1, codigo: 'OXV', descripcion: 'OXONIA', unidad: 'LT', centroCostos: 'CC-2', cantidad: 5, cantidadAtendida: 3, usuarioAtencion: 'X', atendidoEn: '2026-11-12T10:00:00Z' }

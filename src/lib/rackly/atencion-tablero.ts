@@ -47,7 +47,7 @@
 
 import type { DatosReporte, ReporteItem, ReporteRq, ReporteToma } from '@/lib/rackly/atencion-reporte'
 import { calcularTurnoRecepcion } from '@/lib/rackly/turno'
-import { claveOrdenLinea, lineaParaAgrupar } from '@/lib/rackly/lineas'
+import { claveOrdenLinea, lineaParaAgrupar, LINEA_AUXILIARES, normalizarLinea } from '@/lib/rackly/lineas'
 
 // ═══════════════════════════════════════════════════════════════════
 // TIPOS
@@ -112,6 +112,30 @@ export type FilaTableroPorRq = {
   numTomas: number
 }
 
+/**
+ * Salida NETA de UN ítem de RAL para el tablero (la construye
+ * cargarSalidasRalTablero en ral.ts — 2026-12-08, pedido del almacén).
+ */
+export type SalidaRalTablero = {
+  codigo: string
+  descripcion: string
+  /** cantidad_atendida NETA (atenciones − reversas, regla canónica Task 26). */
+  cantidad: number
+  /** Fecha de CULMINACIÓN del ítem (atendido_en; los parciales sin fecha
+   *  aún no se informan — no hay momento fiable que reportar). */
+  atendidoEn: string
+  /** Turno del RAL (T1/T2 elegido por el registrador; '' → derivado de la
+   *  hora Lima con la MISMA regla que las tomas). */
+  turno: string
+  linea: string
+  /** Nº de DOCUMENTO del RAL = el número del ERP (trazabilidad; el campo
+   *  transaccion es texto del OCR y NO es fiable). */
+  documento: string
+  /** Gate Big Magic: el de la CABECERA del RAL (los ítems no tienen check
+   *  BM propio — marcarRalBigMagic marca el encabezado). */
+  bigMagicOk: boolean
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // HELPERS (puros)
 // ═══════════════════════════════════════════════════════════════════
@@ -163,9 +187,13 @@ export function productoDeRq(rq: ReporteRq | undefined, linea: string): string {
  * fusionaba hasta 30 RQs con un producto «dominante», inservible para
  * cuadrar contra el ERP). Orden: Línea 1→20, Materiales auxiliares, Jarabe,
  * luego valores históricos sin mapeo alfabéticos; dentro: producto, sku, op.
+ *
+ * 2026-12-08 (pedido del almacén): las salidas de los RAL (módulo Atención,
+ * tablas rals/ral_items — NO pasan por el ledger rq_atencion_tomas) entran
+ * al tablero como la línea «Materiales auxiliares» vía datos.salidasRal.
  */
 export function construirTablero(
-  datos: Pick<DatosReporte, 'rqs' | 'items' | 'tomas'>,
+  datos: Pick<DatosReporte, 'rqs' | 'items' | 'tomas'> & { salidasRal?: SalidaRalTablero[] },
   filtro: FiltroTablero
 ): TableroAtenciones {
   const rq = new Map<string, ReporteRq>(datos.rqs.map((r) => [r.id, r]))
@@ -220,6 +248,45 @@ export function construirTablero(
       accRq.set(kRq, b)
     }
     b.cant += t.cantidad
+    b.n += 1
+    if (desc && !b.desc) b.desc = desc
+  }
+
+  // 2026-12-08 (pedido del almacén): los RAL entran como «Materiales
+  // auxiliares». Ítem culminado = una fila con cantidad NETA; gate Big
+  // Magic de la CABECERA del RAL; OP = Nº de DOCUMENTO (número del RAL);
+  // turno del RAL si vino, si no derivado de la hora (regla de las tomas).
+  for (const s of datos.salidasRal ?? []) {
+    const dia = fechaLimaISO(s.atendidoEn)
+    if (!dia || dia < filtro.desde || dia > filtro.hasta) continue
+    if (!filtro.turnos.includes(turnoDeToma({ turno: s.turno, creadoEn: s.atendidoEn }))) continue
+    if (!s.bigMagicOk) continue
+
+    const linea = normalizarLinea(s.linea) || LINEA_AUXILIARES
+    const producto = 'MATERIALES AUXILIARES'
+    const op = s.documento.trim() || '(sin documento)'
+    const sku = s.codigo.trim().toUpperCase()
+    const desc = s.descripcion.trim()
+
+    const k = `${linea}\u0001${producto}\u0001${op}\u0001${sku}`
+    let a = acc.get(k)
+    if (!a) {
+      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0 }
+      acc.set(k, a)
+    }
+    a.cant += s.cantidad
+    a.n += 1
+    if (desc && !a.desc) a.desc = desc
+
+    // Hoja 2 «Por RQ»: el Nº de documento del RAL hace de número de RQ
+    // (misma trazabilidad: la fila del Tablero = la suma de sus RAL).
+    const kRq = `${op}\u0001${op}\u0001${sku}`
+    let b = accRq.get(kRq)
+    if (!b) {
+      b = { rqNumero: op, linea, producto, op, sku, desc: '', cant: 0, n: 0 }
+      accRq.set(kRq, b)
+    }
+    b.cant += s.cantidad
     b.n += 1
     if (desc && !b.desc) b.desc = desc
   }

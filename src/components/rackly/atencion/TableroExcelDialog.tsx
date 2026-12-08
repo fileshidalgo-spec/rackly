@@ -33,8 +33,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { cargarReporteAtencion, type DatosReporte } from '@/lib/rackly/atencion-reporte'
+import { cargarReporteAtencion } from '@/lib/rackly/atencion-reporte'
 import { construirTablero } from '@/lib/rackly/atencion-tablero'
+import { cargarSalidasRalTablero } from '@/lib/rackly/ral'
 import { exportarExcelTablero } from '@/lib/rackly/atencion-excel'
 import { mensajeError } from '@/lib/rackly/errores'
 
@@ -69,8 +70,13 @@ export function TableroExcelDialog({
     }
     setGenerando(true)
     try {
-      const datos: DatosReporte = await cargarReporteAtencion(5000)
-      const tablero = construirTablero(datos, { desde: fecha, hasta: fecha, turnos })
+      // 2026-12-08: las salidas de los RAL viajan junto a las de las RQ
+      // (el tablero las reporta como «Materiales auxiliares»).
+      const [datos, salidasRal] = await Promise.all([
+        cargarReporteAtencion(5000),
+        cargarSalidasRalTablero(),
+      ])
+      const tablero = construirTablero({ ...datos, salidasRal }, { desde: fecha, hasta: fecha, turnos })
       if (tablero.tomasEnRango === 0) {
         toast.info('No hay salidas en esa fecha', {
           description: `${fecha} · turnos ${turnos.join(' + ')} — prueba el otro turno.`,
@@ -84,7 +90,7 @@ export function TableroExcelDialog({
         filasPorRq: tablero.filasPorRq,
       })
       toast.success(`Excel descargado: ${nombre}`, {
-        description: `${tablero.filas.length} fila(s) · ${tablero.filasPorRq.length} RQ×código · ${tablero.tomasEnRango} salida(s) netas · ${fecha} · turnos ${turnos.join(' + ')}`,
+        description: `${tablero.filas.length} fila(s) · ${tablero.filasPorRq.length} doc×código · ${tablero.tomasEnRango} salida(s) netas · ${salidasRal.length} salida(s) de RAL · ${fecha} · turnos ${turnos.join(' + ')}`,
       })
       onOpenChange(false)
     } catch (err: unknown) {

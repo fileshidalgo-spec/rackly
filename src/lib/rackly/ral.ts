@@ -17,6 +17,7 @@
 import { dataClient } from '@/lib/supabase/client'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
 import type { VencimientoAtencion } from './rq-atencion'
+import type { SalidaRalTablero } from './atencion-tablero'
 import { exigirActualizadas, exigirBorradas, avisarBorradoFiltrado } from '@/lib/rackly/eliminacion-honesta'
 
 // ═══════════════════════════════════════════════════════════════════
@@ -500,6 +501,52 @@ export async function eliminarRal(id: string): Promise<void> {
     1,
     'El RAL NO se eliminó (tu rol no permite borrar, o ya fue eliminado por otro usuario). Recarga la lista.'
   )
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// TABLERO (2026-12-08, pedido del almacén): salidas NETAS de los RAL
+// ═══════════════════════════════════════════════════════════════════
+
+/**
+ * Salidas de los RAL para el TABLERO por línea — entran como la línea
+ * «Materiales auxiliares» (opción de la lista de líneas). UN registro por
+ * ÍTEM CULMINADO: cantidad_atendida neta > 0 y atendido_en con fecha de
+ * culminación (los parciales sin fecha aún no se informan — no hay un
+ * momento fiable que reportar; entran al culminar). El gate Big Magic es
+ * el de la CABECERA del RAL (ral_items no tiene check BM propio). La
+ * reversa usa la regla canónica de la RQ (Task 26): cantidad_atendida YA
+ * es neto, así que la reversa TOTAL saca el ítem del tablero (queda 0) y
+ * la parcial reduce su cantidad. Lectura con JOIN por la FK (¡inner!: un
+ * ítem huérfano, sin RAL, no se informa — no se puede confirmar).
+ */
+export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
+  const { data, error } = await dataClient
+    .from('ral_items')
+    .select(
+      'codigo, descripcion, cantidad_atendida, atendido_en, ral:rals!inner(turno, linea, documento, big_magic_atendido)'
+    )
+    .gt('cantidad_atendida', 0)
+    .not('atendido_en', 'is', null)
+    .order('atendido_en', { ascending: false })
+    .limit(5000)
+  if (error) throw error
+  type Fila = {
+    codigo: string | null
+    descripcion: string | null
+    cantidad_atendida: number | null
+    atendido_en: string | null
+    ral: { turno: string | null; linea: string | null; documento: string | null; big_magic_atendido: boolean | null } | null
+  }
+  return ((data ?? []) as unknown as Fila[]).map((r) => ({
+    codigo: r.codigo ?? '',
+    descripcion: r.descripcion ?? '',
+    cantidad: Number(r.cantidad_atendida) || 0,
+    atendidoEn: r.atendido_en ?? '',
+    turno: r.ral?.turno ?? '',
+    linea: r.ral?.linea ?? '',
+    documento: r.ral?.documento ?? '',
+    bigMagicOk: r.ral?.big_magic_atendido === true,
+  }))
 }
 
 // ═══════════════════════════════════════════════════════════════════

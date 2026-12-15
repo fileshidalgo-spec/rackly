@@ -11,7 +11,10 @@
 --    SIEMPRE envía los parámetros (p_toma=null cuando no hay tomas).
 --    Se ELIMINA la sobrecarga legacy rq_atender_item(uuid,numeric,text) de 3
 --    args (quedaba en paralelo desde 20261022 y solo la usaba la ruta sin
---    tomas de la lib) — una sola función, sin ambigüedad de sobrecargas.
+--    tomas de la lib) y la de 4 args (uuid,numeric,text,jsonb) — el v10 con
+--    tomas que quedó muerto tras el 6-args (fix auditoría 2026-12-15: su DROP
+--    faltaba y el v10 seguía vivo en paralelo, confundiendo los diagnósticos)
+--    — una sola función, sin ambigüedad de sobrecargas.
 -- 3) rq_revertir_item / ral_revertir_item: al revertir, si lo atendido llega
 --    a 0 se limpian los campos de vencimiento (no queda marca huérfana).
 --    Las definiciones se regeneran desde pg_get_functiondef (cuerpo vivo).
@@ -29,6 +32,7 @@ ALTER TABLE public.ral_items
   ADD COLUMN IF NOT EXISTS sin_vencimiento boolean NOT NULL DEFAULT false;
 
 DROP FUNCTION IF EXISTS public.rq_atender_item(uuid, numeric, text);
+DROP FUNCTION IF EXISTS public.rq_atender_item(uuid, numeric, text, jsonb);
 DROP FUNCTION IF EXISTS public.ral_atender_item(uuid, numeric, text);
 
 -- ═══ rq_atender_item (6 args: +fecha de vencimiento +sin vencimiento) ═══

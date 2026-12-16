@@ -112,7 +112,11 @@ export function filasHojaSalidas(
 ): Record<string, string | number>[] {
   const rq = new Map(rqs.map((r) => [r.id, r]))
   const item = new Map(items.map((it) => [it.id, it]))
-  return tomas.map((t, i) => {
+  // Orden propio de la hoja (cronológico ASC): el loader ahora entrega las
+  // tomas DESC (para que el tope de 20k nunca recorte lo reciente) — la hoja
+  // define SU orden y no depende del array que llega.
+  const ordenadas = [...tomas].sort((a, b) => a.creadoEn.localeCompare(b.creadoEn))
+  return ordenadas.map((t, i) => {
     const h = rq.get(t.rqId)
     const it = item.get(t.itemId)
     const venc = t.lote.trim() ? (vencimientos.get(`${t.codigo}|${t.lote}`) ?? '') : ''

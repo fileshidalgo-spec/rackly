@@ -143,9 +143,13 @@ export type SalidaRalTablero = {
   /** Nº de DOCUMENTO del RAL = el número del ERP (trazabilidad; el campo
    *  transaccion es texto del OCR y NO es fiable). */
   documento: string
-  /** Gate Big Magic: el de la CABECERA del RAL (los ítems no tienen check
-   *  BM propio — marcarRalBigMagic marca el encabezado). */
+  /** Gate Big Magic: el de la CABECERA del RAL (marcarRalBigMagic marca el
+   *  encabezado — incluye todos sus ítems). */
   bigMagicOk: boolean
+  /** 2026-12-16 (auditoría): check «Mov. Big Magic» POR ÍTEM (paridad con
+   *  la RQ) — la confirmación individual del artículo en el ERP también
+   *  abre el gate aunque la cabecera siga sin confirmar. */
+  movBigMagicOk: boolean
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -302,7 +306,9 @@ export function construirTablero(
     const dia = s.fechaAlmacen || fechaLimaISO(s.atendidoEn)
     if (!dia || dia < filtro.desde || dia > filtro.hasta) continue
     if (!filtro.turnos.includes(turnoDeToma({ turno: s.turno, creadoEn: s.atendidoEn, turnoAlmacen: s.turnoAlmacen }))) continue
-    if (!s.bigMagicOk) continue
+    // Gate Big Magic: cabecera confirmada (marca todo el RAL) o el ÍTEM con
+    // su propio «Mov. Big Magic» (2026-12-16, paridad con la RQ).
+    if (!s.bigMagicOk && !s.movBigMagicOk) continue
 
     const linea = normalizarLinea(s.linea) || LINEA_AUXILIARES
     const producto = 'MATERIALES AUXILIARES'

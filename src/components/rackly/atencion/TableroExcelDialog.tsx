@@ -15,9 +15,12 @@
  *
  * Semántica del filtro (2026-12-16, CIERRE DE ALMACÉN «Big Magic»):
  *   · FECHA  = FECHA DE ALMACÉN de la salida (la que cierra el almacenero;
- *     un RQ de hace 3 días despachado HOY se cuenta HOY).
- *   · TURNO  = turno OPERATIVO de la salida (elegido por el operador);
- *     históricos sin dato → el registrado o derivado de la hora.
+ *     un RQ de hace 3 días despachado HOY se cuenta HOY). El dialog abre
+ *     con la FECHA DE ALMACÉN VIGENTE de la jornada (auditoría 2026-12-16:
+ *     abría con el reloj del calendario — cuando la jornada sigue con la
+ *     fecha de ayer, el tablero parecía vacío o incompleto).
+ *   · TURNO  = turno OPERATIVO de la salida (lo fija el cierre de la
+ *     jornada); históricos sin dato → el registrado o derivado de la hora.
  */
 
 import { useEffect, useState } from 'react'
@@ -36,6 +39,7 @@ import {
 } from '@/components/ui/dialog'
 import { cargarReporteAtencion } from '@/lib/rackly/atencion-reporte'
 import { construirTablero } from '@/lib/rackly/atencion-tablero'
+import { obtenerFechaOperativa } from '@/lib/rackly/cierre-almacen'
 import { cargarSalidasRalTablero } from '@/lib/rackly/ral'
 import { exportarExcelTablero } from '@/lib/rackly/atencion-excel'
 import { mensajeError } from '@/lib/rackly/errores'
@@ -48,15 +52,18 @@ export function TableroExcelDialog({
   open: boolean
   onOpenChange: (o: boolean) => void
 }) {
-  const [fecha, setFecha] = useState(hoyISO())
+  // 2026-12-16 (auditoría): el tablero se rige por la FECHA DE ALMACÉN, así
+  // que el default es la jornada VIGENTE (la cerrada por el almacenero) —
+  // no el reloj del calendario. Sin cierre (o si la RPC falla) cae a hoy Lima.
+  const [fecha, setFecha] = useState('')
   const [t1, setT1] = useState(true)
   const [t2, setT2] = useState(true)
   const [generando, setGenerando] = useState(false)
 
-  // Re-abrir con defaults frescos (hoy, ambos turnos)
+  // Re-abrir con defaults frescos (fecha de almacén vigente, ambos turnos)
   useEffect(() => {
     if (open) {
-      setFecha(hoyISO())
+      obtenerFechaOperativa().then(setFecha).catch(() => setFecha(hoyISO()))
       setT1(true)
       setT2(true)
     }
@@ -65,6 +72,12 @@ export function TableroExcelDialog({
   async function exportar() {
     if (generando) return
     const turnos = [...(t1 ? ['T1'] : []), ...(t2 ? ['T2'] : [])]
+    if (!fecha) {
+      toast.error('Sin fecha de almacén', {
+        description: 'No se pudo resolver la fecha de la jornada — escoge una fecha para exportar.',
+      })
+      return
+    }
     if (turnos.length === 0) {
       toast.error('Sin turnos', { description: 'Marca al menos un turno (T1 o T2) para exportar.' })
       return
@@ -73,8 +86,10 @@ export function TableroExcelDialog({
     try {
       // 2026-12-08: las salidas de los RAL viajan junto a las de las RQ
       // (el tablero las reporta como «Materiales auxiliares»).
+      // forzar: la exportación para gerencia SIEMPRE re-descarga (jamás
+      // sirve el cache de 60 s del dashboard).
       const [datos, salidasRal] = await Promise.all([
-        cargarReporteAtencion(5000),
+        cargarReporteAtencion(5000, { forzar: true }),
         cargarSalidasRalTablero(),
       ])
       const tablero = construirTablero({ ...datos, salidasRal }, { desde: fecha, hasta: fecha, turnos })
@@ -122,7 +137,7 @@ export function TableroExcelDialog({
         </DialogHeader>
         <div className="space-y-3">
           <label className="block space-y-1">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Fecha</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Fecha de almacén (jornada vigente)</span>
             <Input
               type="date"
               className="h-9"
@@ -154,8 +169,9 @@ export function TableroExcelDialog({
             </div>
           </div>
           <p className="text-[11px] text-slate-500 rounded-lg border border-slate-100 bg-slate-50 p-2">
-            Filtra por la FECHA DE ALMACÉN cerrada (no por el reloj ni por la
-            fecha del RQ) y por el TURNO OPERATIVO de cada salida. Las líneas se agrupan con
+            Abre con la FECHA DE ALMACÉN de la jornada vigente (la que cierra el
+            almacenero — no el reloj ni la fecha del RQ) y filtra por el TURNO
+            OPERATIVO de cada salida. Las líneas se agrupan con
             la lista oficial (Línea 1–20 · Materiales auxiliares · Jarabe);
             los datos son el NETO real del ledger (reversas descontadas) y
             SOLO los artículos confirmados en Big Magic (check por artículo).

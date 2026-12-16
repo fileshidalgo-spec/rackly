@@ -283,7 +283,10 @@ export async function cargarReporteAtencion(
     await Promise.all([
       dataClient.from('rq_atenciones').select('*').order('fecha', { ascending: false }).limit(limiteRqs),
       dataClient.from('rq_atencion_items').select('*').limit(limiteRqs * 20),
-      dataClient.from('rq_atencion_tomas').select('*').order('creado_en', { ascending: true }).limit(20000),
+      // DESC (auditoría 2026-12-16): con el tope de 20k, ASC conservaba las
+      // MÁS VIEJAS — al crecer el ledger el tablero perdería en silencio las
+      // salidas recientes. DESC mantiene siempre la jornada vigente.
+      dataClient.from('rq_atencion_tomas').select('*').order('creado_en', { ascending: false }).limit(20000),
     ])
   if (eRq) throw eRq
   if (eIt) throw eIt

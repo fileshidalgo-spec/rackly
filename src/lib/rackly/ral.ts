@@ -602,7 +602,7 @@ export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
   const { data, error } = await dataClient
     .from('ral_items')
     .select(
-      'codigo, descripcion, cantidad_atendida, atendido_en, fecha_almacen, turno_almacen, ral:rals!inner(turno, linea, documento, big_magic_atendido)'
+      'codigo, descripcion, cantidad_atendida, atendido_en, fecha_almacen, turno_almacen, mov_big_magic, ral:rals!inner(turno, linea, documento, big_magic_atendido)'
     )
     .gt('cantidad_atendida', 0)
     .not('atendido_en', 'is', null)
@@ -616,6 +616,7 @@ export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
     atendido_en: string | null
     fecha_almacen: string | null
     turno_almacen: string | null
+    mov_big_magic: boolean | null
     ral: { turno: string | null; linea: string | null; documento: string | null; big_magic_atendido: boolean | null } | null
   }
   return ((data ?? []) as unknown as Fila[]).map((r) => ({
@@ -629,6 +630,10 @@ export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
     linea: r.ral?.linea ?? '',
     documento: r.ral?.documento ?? '',
     bigMagicOk: r.ral?.big_magic_atendido === true,
+    // 2026-12-16 (auditoría): el check «Mov. Big Magic» POR ÍTEM (paridad
+    // con la RQ) también abre el gate — la confirmación de ESTE artículo en
+    // el ERP es suficiente; no exige marcar toda la cabecera.
+    movBigMagicOk: r.mov_big_magic === true,
   }))
 }
 

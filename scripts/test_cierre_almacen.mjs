@@ -121,6 +121,43 @@ const filaCierre = filasHojaCierres([
 ])[0]
 check('hoja Cierres: cronológica ASC · hora real Lima · TURNO cerrado', filaCierre['Fecha de almacén'] === '2026-12-15' && filaCierre['Cerró'] === 'Almacenero' && filaCierre['Hora real cierre'] === '07:30' && filaCierre['Turno cerrado'] === 'T2')
 
+// ═══ Auditoría 2026-12-16: el tablero por FECHA DE ALMACÉN ═══
+// Unit: el gate RAL honra «Mov. Big Magic» POR ÍTEM (paridad con la RQ)
+const tConMov = construirTablero({
+  rqs: [],
+  items: [],
+  tomas: [],
+  salidasRal: [{ codigo: 'MOV1', descripcion: 'ral confirmado por ítem', cantidad: 25, atendidoEn: '2026-12-16T13:00:00Z', fechaAlmacen: '2026-12-15', turnoAlmacen: 'T1', turno: '', linea: '', documento: 'DOC1', bigMagicOk: false, movBigMagicOk: true }],
+}, { desde: '2026-12-15', hasta: '2026-12-15', turnos: ['T1'] })
+check('tablero: salida RAL con Mov. Big Magic POR ÍTEM entra (cabecera sin confirmar)', tConMov.totalGeneral === 25 && tConMov.filas.length === 1)
+
+const tSinMov = construirTablero({
+  rqs: [],
+  items: [],
+  tomas: [],
+  salidasRal: [{ codigo: 'MOV2', descripcion: 'sin confirmación', cantidad: 40, atendidoEn: '2026-12-16T13:00:00Z', fechaAlmacen: '2026-12-15', turnoAlmacen: 'T1', turno: '', linea: '', documento: 'DOC2', bigMagicOk: false, movBigMagicOk: false }],
+}, { desde: '2026-12-15', hasta: '2026-12-15', turnos: ['T1'] })
+check('tablero: salida RAL sin confirmación (cabecera ni ítem) NO entra', tSinMov.totalGeneral === 0 && tSinMov.filas.length === 0)
+
+const tLegacy = construirTablero({
+  rqs: [],
+  items: [],
+  tomas: [],
+  salidasRal: [{ codigo: 'MOV3', descripcion: 'consumidor viejo sin el campo', cantidad: 9, atendidoEn: '2026-12-16T13:00:00Z', fechaAlmacen: '2026-12-15', turnoAlmacen: 'T1', turno: '', linea: '', documento: 'DOC3', bigMagicOk: false }],
+}, { desde: '2026-12-15', hasta: '2026-12-15', turnos: ['T1'] })
+check('tablero: shape legacy sin movBigMagicOk sigue bloqueado (undefined = falso)', tLegacy.totalGeneral === 0)
+
+// Forma: el dialog del tablero abre con la FECHA DE ALMACÉN vigente
+const dlg = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'rackly', 'atencion', 'TableroExcelDialog.tsx'), 'utf8')
+check('dialog tablero: default = FECHA DE ALMACÉN vigente (no el reloj)', dlg.includes('obtenerFechaOperativa') && !dlg.includes('useState(hoyISO())'))
+check('dialog tablero: exportación SIEMPRE fresca (forzar el re-descargue)', dlg.includes('forzar: true'))
+
+// Forma: loader de tomas DESC + hoja 3 con orden propio
+const rep = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'rackly', 'atencion-reporte.ts'), 'utf8')
+check('loader tomas: DESC — al crecer >20k jamás se recorta lo reciente', rep.includes("order('creado_en', { ascending: false })"))
+const exc = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'rackly', 'atencion-excel.ts'), 'utf8')
+check('hoja 3 Salidas: orden propio cronológico (independiente del loader)', exc.includes('a.creadoEn.localeCompare(b.creadoEn)'))
+
 // ═══════════════════════════════════════════════════════════════════
 // 6) Forma — lib, RPCs, permisos, panel y migración
 // ═══════════════════════════════════════════════════════════════════

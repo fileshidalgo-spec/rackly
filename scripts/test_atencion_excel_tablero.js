@@ -78,10 +78,13 @@ const salidas = filasHojaSalidas(
   venc
 )
 check('C1 · turno derivado 10:00 Lima → T1', salidas[0]['Turno salida'] === 'T1')
-check('C2 · turno derivado 20:00 Lima → T2', salidas[1]['Turno salida'] === 'T2')
-check('C3 · columna de la BD manda', salidas[2]['Turno salida'] === 'T1')
-check('C4 · reversa marcada REVERSA', salidas[1].Tipo === 'REVERSA')
-check('C5 · cantidad con signo (reversa −2)', salidas[1].Cantidad === -2)
+// 2026-12-16 (auditoría): la hoja define SU orden — cronológico ASC pese a
+// que el fixture llega desordenado (el loader ahora entrega las tomas DESC
+// para que el tope de 20k nunca recorte lo reciente).
+check('C2 · hoja ordena CRONOLÓGICAMENTE (array llegaba desordenado): T1, T1, T2', salidas[1]['Turno salida'] === 'T1' && salidas[2]['Turno salida'] === 'T2')
+check('C3 · columna de la BD manda', salidas[1]['Turno salida'] === 'T1')
+check('C4 · reversa marcada REVERSA', salidas[2].Tipo === 'REVERSA')
+check('C5 · cantidad con signo (reversa −2)', salidas[2].Cantidad === -2)
 
 // ── E. construirTablero: filas POR OP (2026-12-07 «sumando desde otros RQ») ──
 // El agrupado viejo (linea+sku con producto «dominante») fusionaba hasta 30

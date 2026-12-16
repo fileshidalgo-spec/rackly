@@ -39,6 +39,10 @@
   "exclude": [
     "node_modules",
     "skills",
-    "examples"
+    "examples",
+    "download",
+    "upload",
+    "rackly",
+    "scripts"
   ]
 }

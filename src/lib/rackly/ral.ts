@@ -14,6 +14,7 @@
  *   · Respaldo (RPC no disponible): insert en 2 fases CON recuperación.
  */
 
+import { turnoEnCurso } from '@/lib/rackly/cierre-almacen'
 import { dataClient } from '@/lib/supabase/client'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
 import type { VencimientoAtencion } from './rq-atencion'
@@ -602,7 +603,7 @@ export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
   const { data, error } = await dataClient
     .from('ral_items')
     .select(
-      'codigo, descripcion, cantidad_atendida, atendido_en, ral:rals!inner(turno, linea, documento, big_magic_atendido)'
+      'codigo, descripcion, cantidad_atendida, atendido_en, fecha_almacen, turno_almacen, ral:rals!inner(turno, linea, documento, big_magic_atendido)'
     )
     .gt('cantidad_atendida', 0)
     .not('atendido_en', 'is', null)
@@ -614,6 +615,8 @@ export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
     descripcion: string | null
     cantidad_atendida: number | null
     atendido_en: string | null
+    fecha_almacen: string | null
+    turno_almacen: string | null
     ral: { turno: string | null; linea: string | null; documento: string | null; big_magic_atendido: boolean | null } | null
   }
   return ((data ?? []) as unknown as Fila[]).map((r) => ({
@@ -621,6 +624,8 @@ export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
     descripcion: r.descripcion ?? '',
     cantidad: Number(r.cantidad_atendida) || 0,
     atendidoEn: r.atendido_en ?? '',
+    fechaAlmacen: (r.fecha_almacen ?? '').slice(0, 10),
+    turnoAlmacen: r.turno_almacen ?? '',
     turno: r.ral?.turno ?? '',
     linea: r.ral?.linea ?? '',
     documento: r.ral?.documento ?? '',
@@ -647,7 +652,11 @@ export async function atenderItemRal(
   itemId: string,
   cantidad: number,
   usuarioNombre: string,
-  vencimiento?: VencimientoAtencion
+  vencimiento?: VencimientoAtencion,
+  /** 2026-12-16 (cierre de almacén): turno EN CURSO del operador — datación
+   *  operativa; la hora real queda en atendido_en. Opcional: sin argumento
+   *  usa el turno en curso (selector del panel). */
+  turno?: string
 ): Promise<RalItem> {
   // Convención sin_defaults: siempre se envían TODOS los parámetros.
   const { data, error } = await dataClient.rpc('ral_atender_item', {
@@ -656,6 +665,7 @@ export async function atenderItemRal(
     p_usuario: usuarioNombre,
     p_fecha_vencimiento: vencimiento ? vencimiento.fecha : null,
     p_sin_vencimiento: vencimiento ? vencimiento.sin : false,
+    p_turno: turno ?? turnoEnCurso(),
   })
   if (!error && data) return filaARalItem(data as FilaRal)
 

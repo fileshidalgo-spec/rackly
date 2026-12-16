@@ -16,6 +16,7 @@
  *     con respaldo optimista si la RPC no estuviera disponible.
  */
 
+import { turnoEnCurso } from '@/lib/rackly/cierre-almacen'
 import { dataClient } from '@/lib/supabase/client'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
 import { FECHA_INICIO_TRANSITO } from '@/lib/rackly/transito-core'
@@ -1212,7 +1213,11 @@ export async function atenderItemRq(
   cantidad: number,
   usuarioNombre: string,
   tomas?: TomaUbicacion[],
-  vencimiento?: VencimientoAtencion
+  vencimiento?: VencimientoAtencion,
+  /** 2026-12-16 (cierre de almacén): turno EN CURSO elegido por el
+   *  operador — datación operativa; la hora real queda en creado_en.
+   *  Opcional: sin argumento usa el turno en curso (selector del panel). */
+  turno?: string
 ): Promise<RqItem> {
   // Convención sin_defaults (pgrst203): SIEMPRE se envían TODOS los
   // parámetros — p_toma=null sin tomas; vencimiento null/false en las
@@ -1225,6 +1230,7 @@ export async function atenderItemRq(
     p_toma: payloadRpcTomas(tomas),
     p_fecha_vencimiento: vencimiento ? vencimiento.fecha : null,
     p_sin_vencimiento: vencimiento ? vencimiento.sin : false,
+    p_turno: turno ?? turnoEnCurso(),
   }
   const { data, error } = await dataClient.rpc('rq_atender_item', args)
   if (!error && data) return mapItem(data as Record<string, unknown>)
@@ -1264,10 +1270,16 @@ export async function atenderItemRq(
 }
 
 /** Revierte una atención equivocada (devuelve la cantidad al pendiente). */
-export async function revertirItemRq(itemId: string, cantidad: number): Promise<RqItem> {
+export async function revertirItemRq(
+  itemId: string,
+  cantidad: number,
+  /** 2026-12-16: turno en curso del operador — datación operativa de la reversa. */
+  turno?: string
+): Promise<RqItem> {
   const { data, error } = await dataClient.rpc('rq_revertir_item', {
     p_item_id: itemId,
     p_cantidad: cantidad,
+    p_turno: turno ?? turnoEnCurso(),
   })
   if (!error && data) return mapItem(data as Record<string, unknown>)
 

@@ -236,6 +236,13 @@ export function puedeMarcarBigMagic(perfil: PerfilConPermisos | null | undefined
   )
 }
 
+/** Cierre de ALMACÉN (2026-12-16): solo el ALMACENERO cierra la fecha
+ *  operativa (admin como superrol) — espejo del guard de almacen_cerrar. */
+export function puedeCerrarAlmacen(perfil: PerfilConPermisos | null | undefined): boolean {
+  if (!perfil) return false
+  return ['admin', 'almacenero'].includes(perfil.rol ?? '')
+}
+
 /** Etiqueta legible de un permiso (para toasts y badges) */
 export function etiquetaPermiso(permiso: string): string {
   return PERMISOS.find((p) => p.codigo === permiso)?.etiqueta ?? permiso

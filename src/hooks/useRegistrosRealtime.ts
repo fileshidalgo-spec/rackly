@@ -54,6 +54,7 @@ export type TablaRealtime =
   | 'rq_atencion_items'
   | 'rq_atencion_tomas'
   | 'ral_items'
+  | 'almacen_cierres'
   | 'rep_recepcion_lineas'
 
 /** Por qué se pide el refresco (ver documentación del hook). */
@@ -68,6 +69,7 @@ const CANAL_POR_TABLA: Record<TablaRealtime, string> = {
   rq_atencion_items: 'rq-items-realtime-sync',
   rq_atencion_tomas: 'rq-tomas-realtime-sync',
   ral_items: 'ral-items-realtime-sync',
+  almacen_cierres: 'almacen-cierres-realtime-sync',
   rep_recepcion_lineas: 'rep-transito-realtime-sync',
 }
 

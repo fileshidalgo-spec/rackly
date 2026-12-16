@@ -86,6 +86,11 @@ export type ReporteToma = {
   lote: string
   usuarioNombre: string
   turno: string
+  /** 2026-12-16 (CIERRE DE ALMACÉN): datación OPERATIVA estampada por la
+   *  BD al crearse la toma (fecha del cierre vigente + turno en curso del
+   *  operador). El tablero por líneas se rige por ESTA fecha/turno. */
+  fechaAlmacen: string
+  turnoAlmacen: string
   creadoEn: string
   /** Check INFORMATIVO «Revisado» (2026-12-07) — auditoría sin efectos. */
   revisado: boolean
@@ -165,6 +170,8 @@ function filaAToma(r: Fila): ReporteToma {
     lote: str(r.lote),
     usuarioNombre: str(r.usuario_nombre),
     turno: str(r.turno),
+    fechaAlmacen: str(r.fecha_almacen).slice(0, 10),
+    turnoAlmacen: str(r.turno_almacen),
     creadoEn: str(r.creado_en),
     revisado: r.revisado === true,
     revisadoPor: str(r.revisado_por),

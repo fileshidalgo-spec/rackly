@@ -93,6 +93,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { toast } from 'sonner'
 import {
   Plus,
@@ -108,8 +116,13 @@ import {
   X,
   FilePlus2,
   BarChart3,
+  CalendarClock,
+  CalendarCheck2,
 } from 'lucide-react'
+import { turnoEnCurso, setTurnoEnCurso, obtenerFechaOperativa, cerrarAlmacen, type TurnoCurso } from '@/lib/rackly/cierre-almacen'
 import { mensajeError } from '@/lib/rackly/errores'
+import { hoyLimaISO } from '@/lib/rackly/formato'
+import { puedeCerrarAlmacen } from '@/lib/rackly/permisos'
 
 const PAGE_SIZE = 50
 
@@ -331,6 +344,49 @@ export function RqAtencionPanel({
   }, [rals, revTick])
   useRegistrosRealtime('rq_atencion_tomas', () => setRevTick((t) => t + 1))
   useRegistrosRealtime('ral_items', () => setRevTick((t) => t + 1))
+
+  // ═══ CIERRE DE ALMACÉN (2026-12-16, flujo Big Magic) ═══
+  // La FECHA OPERATIVA vigente (la que cierra el almacenero) rige TODO
+  // movimiento nuevo; el turno en curso lo elige el operador. El reloj
+  // real corre en paralelo solo como auditoría («hora real»).
+  const [fechaOperativa, setFechaOperativa] = useState('')
+  const [turnoCurso, setTurnoCursoState] = useState<TurnoCurso>(turnoEnCurso())
+  const [cierreAbierto, setCierreAbierto] = useState(false)
+  const [cierreFecha, setCierreFecha] = useState('')
+  const [cerrando, setCerrando] = useState(false)
+  const cargarFechaOperativa = useCallback(async () => {
+    try {
+      setFechaOperativa(await obtenerFechaOperativa())
+    } catch {
+      /* informativo: la barra queda con «…» y se reintenta al próximo evento */
+    }
+  }, [])
+  useEffect(() => {
+    void cargarFechaOperativa()
+  }, [cargarFechaOperativa])
+  useRegistrosRealtime('almacen_cierres', () => void cargarFechaOperativa())
+
+  function alCambiarTurno(t: TurnoCurso) {
+    setTurnoCursoState(t)
+    setTurnoEnCurso(t)
+  }
+
+  async function ejecutarCerrarAlmacen() {
+    if (cerrando) return
+    setCerrando(true)
+    try {
+      const fecha = await cerrarAlmacen(cierreFecha, perfil?.nombre || perfil?.correo || '')
+      setFechaOperativa(fecha)
+      toast.success(`Almacén cerrado con fecha ${fecha}`, {
+        description: 'Todo movimiento nuevo (RQ y RAL) se registrará con esta fecha de almacén y el turno en curso — aunque el RQ sea de otro día.',
+      })
+      setCierreAbierto(false)
+    } catch (err: unknown) {
+      toast.error('No se pudo cerrar el almacén', { description: mensajeError(err) })
+    } finally {
+      setCerrando(false)
+    }
+  }
 
   /** Carga los RAL (lista unificada): se cargan completos, filtro/orden en
    *  cliente (atencion-unificada.ts). Volumen pequeño por jornada. */
@@ -649,6 +705,47 @@ export function RqAtencionPanel({
         </p>
       </div>
 
+      {/* ── CIERRE DE ALMACÉN: fecha operativa vigente + turno en curso ── */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-teal-100 bg-teal-50/50 px-3 py-2">
+        <CalendarClock className="h-4 w-4 text-teal-600 shrink-0" />
+        <span className="text-xs text-slate-600">
+          Fecha de almacén: <b className="text-slate-900">{fechaOperativa || '…'}</b>
+          <span className="text-slate-400"> · los movimientos nuevos se registran con esta fecha y este turno</span>
+        </span>
+        <div className="flex items-center gap-1.5 sm:ml-auto">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Turno en curso</span>
+          {(['T1', 'T2'] as TurnoCurso[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => alCambiarTurno(t)}
+              title={t === 'T1' ? 'Turno 1 (07:45–19:45)' : 'Turno 2 (19:45–07:44)'}
+              className={`h-7 w-11 rounded-md border text-xs font-bold transition ${
+                turnoCurso === t
+                  ? 'border-teal-500 bg-teal-500 text-white shadow-sm'
+                  : 'border-slate-300 bg-white text-slate-500 hover:border-teal-300 hover:text-teal-600'
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+          {puedeCerrarAlmacen(perfil) && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1.5 border-teal-300 text-teal-700 hover:bg-teal-50"
+              onClick={() => {
+                setCierreFecha(hoyLimaISO())
+                setCierreAbierto(true)
+              }}
+              title="Cambia la FECHA OPERATIVA con la que se registran todos los movimientos (flujo Big Magic)"
+            >
+              <CalendarCheck2 className="h-3.5 w-3.5" /> Cerrar almacén
+            </Button>
+          )}
+        </div>
+      </div>
+
       {/* ── Resumen rápido ── */}
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <div className="rounded-xl border border-amber-100 bg-amber-50/60 p-3">
@@ -664,6 +761,44 @@ export function RqAtencionPanel({
           <p className="text-xl font-extrabold text-emerald-900">{atendidas}</p>
         </div>
       </div>
+
+      {/* ── Dialog CERRAR ALMACÉN (solo almacenero/admin — la BD revalida) ── */}
+      <Dialog open={cierreAbierto} onOpenChange={(o) => !cerrando && setCierreAbierto(o)}>
+        <DialogContent className="max-w-[calc(100vw-1rem)] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarCheck2 className="h-4 w-4 text-teal-600" /> Cerrar almacén
+            </DialogTitle>
+            <DialogDescription>
+              A partir de ahora TODO movimiento nuevo (RQ y RAL) se registra con la
+              fecha que elijas y el turno en curso <b>{turnoCurso}</b>, aunque el RQ sea
+              de otro día. El reloj real sigue en paralelo como auditoría (hora real).
+            </DialogDescription>
+          </DialogHeader>
+          <label className="block space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Nueva fecha de almacén</span>
+            <Input
+              type="date"
+              className="h-9"
+              value={cierreFecha}
+              onChange={(e) => setCierreFecha(e.target.value)}
+            />
+          </label>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => setCierreAbierto(false)} disabled={cerrando}>
+              Cancelar
+            </Button>
+            <Button
+              className="gap-1.5 bg-gradient-to-r from-teal-500 to-cyan-600 text-white hover:from-teal-600 hover:to-cyan-700"
+              disabled={cerrando || !cierreFecha}
+              onClick={() => void ejecutarCerrarAlmacen()}
+            >
+              {cerrando ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarCheck2 className="h-4 w-4" />}
+              Cerrar con {cierreFecha || '…'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ── Filtros ── */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">

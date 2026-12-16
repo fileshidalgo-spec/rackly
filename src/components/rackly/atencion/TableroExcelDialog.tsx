@@ -13,10 +13,11 @@
  * del usuario (LINEA · PRODUCTO · CODIGO · DESCRIPCIÓN · CANTIDAD, grupos
  * combinados, sin total general).
  *
- * Semántica del filtro:
- *   · FECHA  = día de la SALIDA (hora Lima).
- *   · TURNO  = T1 (07:20–19:20) / T2 (19:21–07:19) de la SALIDA; en tomas
- *     históricas sin turno, derivado de la hora (regla del almacén).
+ * Semántica del filtro (2026-12-16, CIERRE DE ALMACÉN «Big Magic»):
+ *   · FECHA  = FECHA DE ALMACÉN de la salida (la que cierra el almacenero;
+ *     un RQ de hace 3 días despachado HOY se cuenta HOY).
+ *   · TURNO  = turno OPERATIVO de la salida (elegido por el operador);
+ *     históricos sin dato → el registrado o derivado de la hora.
  */
 
 import { useEffect, useState } from 'react'
@@ -139,7 +140,7 @@ export function TableroExcelDialog({
                   checked={t1}
                   onChange={(e) => setT1(e.target.checked)}
                 />
-                T1 (07:20–19:20)
+                T1 (07:45–19:45)
               </label>
               <label className="flex items-center gap-2 text-sm text-slate-700">
                 <input
@@ -148,13 +149,13 @@ export function TableroExcelDialog({
                   checked={t2}
                   onChange={(e) => setT2(e.target.checked)}
                 />
-                T2 (19:21–07:19)
+                T2 (19:45–07:44)
               </label>
             </div>
           </div>
           <p className="text-[11px] text-slate-500 rounded-lg border border-slate-100 bg-slate-50 p-2">
-            Filtra por la FECHA de la SALIDA a la línea y por el TURNO de esa
-            salida (regla del almacén, hora Lima). Las líneas se agrupan con
+            Filtra por la FECHA DE ALMACÉN cerrada (no por el reloj ni por la
+            fecha del RQ) y por el TURNO OPERATIVO de cada salida. Las líneas se agrupan con
             la lista oficial (Línea 1–20 · Materiales auxiliares · Jarabe);
             los datos son el NETO real del ledger (reversas descontadas) y
             SOLO los artículos confirmados en Big Magic (check por artículo).

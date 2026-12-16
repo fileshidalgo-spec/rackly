@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dialog'
 import { cargarReporteAtencion, filtrarDatosReporte, type DatosReporte } from '@/lib/rackly/atencion-reporte'
 import { exportarExcelAtencion } from '@/lib/rackly/atencion-excel'
+import { listarCierres } from '@/lib/rackly/cierre-almacen'
 import { mensajeError } from '@/lib/rackly/errores'
 
 
@@ -83,7 +84,8 @@ export function ExportarExcelDialog({
         })
         return
       }
-      const nombre = await exportarExcelAtencion(recorte)
+      const cierres = await listarCierres().catch(() => [])
+      const nombre = await exportarExcelAtencion(recorte, cierres)
       toast.success(`Excel descargado: ${nombre}`, {
         description: `${recorte.rqs.length} RQ(s) · ${recorte.items.length} material(es) · ${recorte.tomas.length} salida(s) · ${desde} al ${hasta} · turnos ${turnos.join(' + ')}`,
       })

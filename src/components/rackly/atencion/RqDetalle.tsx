@@ -28,6 +28,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useRegistrosRealtime } from '@/hooks/useRegistrosRealtime'
+import { turnoEnCurso } from '@/lib/rackly/cierre-almacen'
 import { puedeEditarSolicitudes, puedeMarcarBigMagic } from '@/lib/rackly/permisos'
 import {
   atenderItemRq,
@@ -526,7 +527,8 @@ export function RqDetalle({
         conf.cantidad,
         perfil?.nombre || perfil?.correo || '',
         undefined,
-        conf.vencimiento
+        conf.vencimiento,
+        turnoEnCurso()
       )
       setItems((prev) => prev.map((it) => (it.id === actualizado.id ? actualizado : it)))
       setCantidades((prev) => ({ ...prev, [actualizado.id]: String(pendienteDeItem(actualizado) || '') }))
@@ -565,7 +567,7 @@ export function RqDetalle({
     setSavingId(conf.item.id)
     savingRef.current = true
     try {
-      const actualizado = await revertirItemRq(conf.item.id, conf.cantidad)
+      const actualizado = await revertirItemRq(conf.item.id, conf.cantidad, turnoEnCurso())
       setItems((prev) => prev.map((it) => (it.id === actualizado.id ? actualizado : it)))
       setCantidades((prev) => ({ ...prev, [actualizado.id]: String(pendienteDeItem(actualizado) || '') }))
       toast.success(`Revertido: ${fmt(conf.cantidad)} ${conf.item.unidad}`.trim())

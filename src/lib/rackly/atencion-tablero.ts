@@ -21,12 +21,14 @@
  * suma en una fila por línea): lo que realmente salió del
  * almacén hacia la línea en el rango/turno elegidos.
  *
- *   · FECHA  = día de la SALIDA en hora Lima (creado_en).
- *   · TURNO  = turno de la SALIDA: la columna turno del ledger (que el
- *              trigger trg_rq_tomas_turno llena desde 2026-11-12) o,
- *              en históricos sin turno, DERIVADO con la misma regla del
- *              almacén (Lima 07:20–19:20:59 → T1, resto T2 — igual que
- *              el Excel por rango de Recepción).
+ *   · FECHA  = FECHA DE ALMACÉN operativa de la salida (fecha_almacen,
+ *              estampada por la BD con el CIERRE vigente — flujo Big Magic
+ *              2026-12-16); históricos sin dato → día Lima del reloj.
+ *              Un RQ de hace 3 días despachado HOY se cuenta HOY.
+ *   · TURNO  = turno OPERATIVO de la salida (turno_almacen, elegido por el
+ *              operador) y, en históricos sin dato, el turno registrado
+ *              (trigger 2026-11-12) o derivado de la hora (Lima
+ *              07:20–19:20:59 → T1, resto T2 — regla de Recepción).
  *   · LINEA / PRODUCTO = del encabezado de la RQ; LINEA se NORMALIZA con
  *              el catálogo canónico (lineas.ts) solo para AGRUPAR — los
  *              históricos sin mapeo aparecen tal cual, nunca se inventan.
@@ -133,6 +135,10 @@ export type SalidaRalTablero = {
   /** Turno del RAL (T1/T2 elegido por el registrador; '' → derivado de la
    *  hora Lima con la MISMA regla que las tomas). */
   turno: string
+  /** 2026-12-16 (cierre de almacén): datación OPERATIVA del ítem (la que
+   *  rige el tablero); el reloj (atendido_en) queda como hora real. */
+  fechaAlmacen: string
+  turnoAlmacen: string
   linea: string
   /** Nº de DOCUMENTO del RAL = el número del ERP (trazabilidad; el campo
    *  transaccion es texto del OCR y NO es fiable). */
@@ -165,7 +171,13 @@ export function fechaLimaISO(iso: string): string {
  * derivada de la HORA de la salida con la regla del almacén (Lima) —
  * igual que el Excel por rango de Recepción.
  */
-export function turnoDeToma(t: Pick<ReporteToma, 'turno' | 'creadoEn'>): string {
+export function turnoDeToma(
+  t: Pick<ReporteToma, 'turno' | 'creadoEn'> & { turnoAlmacen?: string }
+): string {
+  // 2026-12-16: primero el turno OPERATIVO (elegido por el operador); los
+  // históricos sin dato conservan su turno registrado o el derivado por hora.
+  const operativo = (t.turnoAlmacen ?? '').trim().toUpperCase()
+  if (operativo === 'T1' || operativo === 'T2') return operativo
   const propio = (t.turno ?? '').trim().toUpperCase()
   if (propio === 'T1' || propio === 'T2') return propio
   return calcularTurnoRecepcion(new Date(t.creadoEn))
@@ -225,7 +237,11 @@ export function construirTablero(
   }
 
   for (const t of datos.tomas) {
-    const dia = fechaLimaISO(t.creadoEn)
+    // 2026-12-16 (CIERRE DE ALMACÉN): la fila se cuenta en la FECHA DE
+    // ALMACÉN de la toma (la cerrada por el almacenero) — NUNCA en la fecha
+    // del RQ ni en el reloj; sin dato (imposible tras el backfill) cae al
+    // día Lima del reloj, igual que el histórico.
+    const dia = t.fechaAlmacen || fechaLimaISO(t.creadoEn)
     if (!dia || dia < filtro.desde || dia > filtro.hasta) continue
     if (!filtro.turnos.includes(turnoDeToma(t))) continue
 
@@ -283,9 +299,9 @@ export function construirTablero(
   // Magic de la CABECERA del RAL; OP = Nº de DOCUMENTO (número del RAL);
   // turno del RAL si vino, si no derivado de la hora (regla de las tomas).
   for (const s of datos.salidasRal ?? []) {
-    const dia = fechaLimaISO(s.atendidoEn)
+    const dia = s.fechaAlmacen || fechaLimaISO(s.atendidoEn)
     if (!dia || dia < filtro.desde || dia > filtro.hasta) continue
-    if (!filtro.turnos.includes(turnoDeToma({ turno: s.turno, creadoEn: s.atendidoEn }))) continue
+    if (!filtro.turnos.includes(turnoDeToma({ turno: s.turno, creadoEn: s.atendidoEn, turnoAlmacen: s.turnoAlmacen }))) continue
     if (!s.bigMagicOk) continue
 
     const linea = normalizarLinea(s.linea) || LINEA_AUXILIARES

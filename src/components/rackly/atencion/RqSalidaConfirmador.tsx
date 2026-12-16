@@ -25,6 +25,7 @@
 import { useState } from 'react'
 import { CheckCircle2, Loader2 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { turnoEnCurso } from '@/lib/rackly/cierre-almacen'
 import { atenderItemRq } from '@/lib/rackly/rq-atencion'
 import { toast } from 'sonner'
 import type { RqSalidaDetectada } from '@/lib/rackly/rq-contexto-salida'
@@ -73,7 +74,9 @@ export function RqSalidaConfirmador({
         conf.itemId,
         conf.cantidad,
         perfil?.nombre || perfil?.correo || '',
-        conf.tomas
+        conf.tomas,
+        undefined,
+        turnoEnCurso()
       )
       const completo = actualizado.cantidadAtendida >= actualizado.cantidad
       // Excedente automático: lo atendido puede superar lo pedido (p. ej. paleta

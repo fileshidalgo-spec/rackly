@@ -209,7 +209,7 @@ console.log('— hojas del Excel (puras) —')
   check('Materiales: estado Parcial', hMat.find((f) => f['Código'] === '122').Estado === 'Parcial')
 
   const hSal = filasHojaSalidas(rqs, items, tomas, mapa)
-  check('Salidas: 4 filas · 18 columnas', hSal.length === 4 && Object.keys(hSal[0]).length === 20)
+  check('Salidas: 4 filas · 23 columnas (3 nuevas: fecha almacén, turno almacén, hora real)', hSal.length === 4 && Object.keys(hSal[0]).length === 23)
   const reversa = hSal.find((f) => f.Origen === 'reversa')
   check('Salidas: reversa marcada REVERSA · -20', reversa.Tipo === 'REVERSA' && reversa.Cantidad === -20)
   const conLote = hSal.find((f) => f.Lote === 'L-01' && f.Cantidad > 0)

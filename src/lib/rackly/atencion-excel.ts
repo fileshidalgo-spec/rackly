@@ -30,6 +30,7 @@ import { kpisAtencion, resumenPorArticulo, serieRqsPorDia, serieRqsPorLinea, top
 import type { FilaTablero, FilaTableroPorRq } from '@/lib/rackly/atencion-tablero'
 import { turnoDeToma } from '@/lib/rackly/atencion-tablero'
 import { fechaHoraLima } from '@/lib/rackly/formato'
+import type { CierreAlmacen } from '@/lib/rackly/cierre-almacen'
 
 type Celda = { s?: Record<string, unknown>; t?: string; v?: unknown   /** Formato numérico de la celda (xlsx-js-style), p. ej. «#,##0». */
   z?: string
@@ -117,7 +118,13 @@ export function filasHojaSalidas(
     const venc = t.lote.trim() ? (vencimientos.get(`${t.codigo}|${t.lote}`) ?? '') : ''
     return {
       'Nº': i + 1,
+      // 2026-12-16 (CIERRE DE ALMACÉN): la salida se reporta con su FECHA
+      // DE ALMACÉN operativa (la cerrada por el almacenero) y el TURNO en
+      // curso; 'Hora real' conserva el reloj cronológico de auditoría.
       'Fecha salida': fh(t.creadoEn),
+      'Fecha almacén': t.fechaAlmacen,
+      'Turno almacén': t.turnoAlmacen,
+      'Hora real': fh(t.creadoEn),
       'Nº RQ': h?.numeroRq ?? '',
       'Fecha RQ': h?.fecha ?? '',
       'Turno hoja': h?.turnoRq ?? '',
@@ -181,6 +188,8 @@ export function filasHojaMovimiento(
       'Und': it?.unidad ?? '',
       'Fecha': fecha,
       'Hora': hora,
+      'Fecha almacén': t.fechaAlmacen,
+      'Turno almacén': t.turnoAlmacen,
       'Tipo': t.origen === 'reversa' ? 'REVERSA' : 'Salida',
       'Cantidad': cant3(t.cantidad),
       'Atendió': t.usuarioNombre,
@@ -193,6 +202,24 @@ export function filasHojaMovimiento(
       'Fecha revisión': t.revisado && rev.fecha ? `${rev.fecha} ${rev.hora}` : '',
     }
   })
+}
+
+/** Hoja «Cierres» (2026-12-16, flujo Big Magic): historial del CIERRE DE
+ *  ALMACÉN — cada cambio de fecha operativa con quién y su HORA REAL de
+ *  auditoría. PURO: json_to_sheet la consume directo. */
+export function filasHojaCierres(cierres: CierreAlmacen[]): Record<string, string | number>[] {
+  return [...cierres]
+    .reverse() // listarCierres viene DESC → la hoja queda cronológica ASC
+    .map((c, i) => {
+      const { fecha, hora } = fechaHoraLima(c.cerradoAt)
+      return {
+        'Nº': i + 1,
+        'Fecha de almacén': c.fechaAlmacen,
+        'Cerró': c.cerradoPor,
+        'Fecha real cierre': fecha,
+        'Hora real cierre': hora,
+      }
+    })
 }
 
 export function filasHojaResumen(resumen: ResumenArticulo[]): Record<string, string | number>[] {
@@ -411,7 +438,11 @@ function estilizarTabla(
  * Genera y DESCARGA el .xlsx del reporte de atención. Devuelve el nombre
  * del archivo (para el toast). La libra entra en memoria solo al exportar.
  */
-export async function exportarExcelAtencion(datos: DatosReporte): Promise<string> {
+export async function exportarExcelAtencion(
+  datos: DatosReporte,
+  /** 2026-12-16: historial de cierres (opcional para compatibilidad). */
+  cierres?: CierreAlmacen[]
+): Promise<string> {
   const XLSX = (await import('xlsx-js-style')) as unknown as typeof import('xlsx')
   const wb = XLSX.utils.book_new()
 
@@ -444,7 +475,7 @@ export async function exportarExcelAtencion(datos: DatosReporte): Promise<string
     filasHojaSalidas(datos.rqs, datos.items, datos.tomas, datos.vencimientos)
   )
   estilizarTabla(wsSal, XLSX, [
-    { wch: 5 }, { wch: 19 }, { wch: 14 }, { wch: 11 }, { wch: 10 }, { wch: 9 },
+    { wch: 5 }, { wch: 19 }, { wch: 13 }, { wch: 12 }, { wch: 11 }, { wch: 19 }, { wch: 14 }, { wch: 11 }, { wch: 10 }, { wch: 9 },
     { wch: 10 }, { wch: 36 }, { wch: 7 }, { wch: 10 }, { wch: 10 }, { wch: 12 },
     { wch: 16 }, { wch: 12 }, { wch: 13 }, { wch: 14 }, { wch: 24 }, { wch: 10 },
     { wch: 13 }, { wch: 9 },
@@ -455,7 +486,7 @@ export async function exportarExcelAtencion(datos: DatosReporte): Promise<string
   const wsMov = XLSX.utils.json_to_sheet(filasHojaMovimiento(datos.rqs, datos.items, datos.tomas))
   estilizarTabla(wsMov, XLSX, [
     { wch: 5 }, { wch: 14 }, { wch: 11 }, { wch: 11 }, { wch: 36 }, { wch: 7 },
-    { wch: 11 }, { wch: 8 }, { wch: 10 }, { wch: 12 }, { wch: 24 }, { wch: 10 },
+    { wch: 11 }, { wch: 8 }, { wch: 13 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 24 }, { wch: 10 },
     { wch: 16 }, { wch: 9 },
   ])
   XLSX.utils.book_append_sheet(wb, wsMov, 'Movimiento por artículo')
@@ -472,6 +503,15 @@ export async function exportarExcelAtencion(datos: DatosReporte): Promise<string
   const wsDash = XLSX.utils.aoa_to_sheet(tablaDashboard(kpis, porDia, porLinea, top))
   aplicarEstilosDashboard(wsDash, XLSX)
   XLSX.utils.book_append_sheet(wb, wsDash, 'Dashboard')
+
+  // ── Hoja 6: Cierres de almacén (2026-12-16, solo si hay historial) ──
+  if (cierres && cierres.length > 0) {
+    const wsCie = XLSX.utils.json_to_sheet(filasHojaCierres(cierres))
+    estilizarTabla(wsCie, XLSX, [
+      { wch: 5 }, { wch: 16 }, { wch: 28 }, { wch: 17 }, { wch: 16 },
+    ])
+    XLSX.utils.book_append_sheet(wb, wsCie, 'Cierres')
+  }
 
   const nombre = nombreArchivoReporte()
   XLSX.writeFile(wb, nombre)

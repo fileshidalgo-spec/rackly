@@ -99,6 +99,17 @@ export type RalItem = {
   /** 2026-12-02: vencimiento del producto atendido (paridad con la RQ). */
   fechaVencimiento: string | null
   sinVencimiento: boolean
+  /** 2026-12-16: verificaciones por artículo (paridad con el desglose RQ —
+   *  el ítem RAL es el equivalente de la línea/toma del RQ):
+   *  · movBigMagic: la atención de ESTE artículo quedó registrada en el ERP
+   *    (se congela cuando el RAL está confirmado en Big Magic).
+   *  · revTurno: revisión del procedimiento del turno siguiente — SOLO
+   *    registra quién y cuándo; sin congelamiento, no interfiere con nada. */
+  movBigMagic: boolean
+  movBigMagicPor: string
+  movBigMagicAt: string
+  revTurnoAt: string
+  revTurnoPor: string
 }
 
 export type RalCompleta = { ral: RalRegistro; items: RalItem[] }
@@ -197,6 +208,11 @@ function filaARalItem(f: FilaRal): RalItem {
     atendidoEn: String(f.atendido_en ?? ''),
     fechaVencimiento: f.fecha_vencimiento ? String(f.fecha_vencimiento).slice(0, 10) : null,
     sinVencimiento: f.sin_vencimiento === true,
+    movBigMagic: f.mov_big_magic === true,
+    movBigMagicPor: String(f.mov_big_magic_por ?? ''),
+    movBigMagicAt: String(f.mov_big_magic_at ?? ''),
+    revTurnoAt: String(f.rev_turno_at ?? ''),
+    revTurnoPor: String(f.rev_turno_por ?? ''),
   }
 }
 
@@ -487,6 +503,69 @@ export async function marcarRalBigMagic(id: string, atendido: boolean, usuarioNo
     p_por: usuarioNombre.trim(),
   })
   if (error) throw error
+}
+
+/** 2026-12-16 (paridad RQ): marca/desmarca el check «Mov. Big Magic» de UN
+ *  artículo del RAL — la atención de ese artículo quedó registrada en el
+ *  ERP. La RPC revalida el rol, exige atención previa (SIN_ATENCION) y se
+ *  congela con el Big Magic del ENCABEZADO del RAL (RAL_BLOQUEADO). */
+export async function marcarRalItemMovBigMagic(itemId: string, marcado: boolean, usuarioNombre: string): Promise<void> {
+  const { error } = await dataClient.rpc('ral_item_marcar_mov_big_magic', {
+    p_item_id: itemId,
+    p_marcado: marcado,
+    p_por: usuarioNombre.trim(),
+  })
+  if (error) throw error
+}
+
+/** 2026-12-16 (paridad RQ): revisión del PROCEDIMIENTO del turno siguiente
+ *  de UN artículo del RAL. SOLO registra quién y cuándo (rev_turno_*): la
+ *  RPC ral_item_marcar_revision no toca cantidades ni Big Magic y NO se
+ *  congela — independiente por diseño. */
+export async function marcarRalItemRevision(itemId: string, revisado: boolean, usuarioNombre: string): Promise<void> {
+  const { error } = await dataClient.rpc('ral_item_marcar_revision', {
+    p_item_id: itemId,
+    p_revisado: revisado,
+    p_revisado_por: usuarioNombre.trim(),
+  })
+  if (error) throw error
+}
+
+/** Agregación PURA de revisiones de turno por RAL (testeable sin red):
+ *  filas mínimas {ral_id, rev_turno_at} → {ralId: {total, rev}}. */
+export function agregarRevisionPorRals(
+  filas: { ral_id: string; rev_turno_at: string | null }[]
+): Record<string, { total: number; rev: number }> {
+  const acc: Record<string, { total: number; rev: number }> = {}
+  for (const f of filas) {
+    const id = String(f.ral_id ?? '')
+    if (!id) continue
+    const e = acc[id] ?? (acc[id] = { total: 0, rev: 0 })
+    e.total += 1
+    if (f.rev_turno_at) e.rev += 1
+  }
+  return acc
+}
+
+/** Conteo de revisiones de turno para VARIOS RALs en UNA consulta (chip
+ *  verde/amarillo al costado de Big Magic en la lista y en el detalle). */
+export async function contarRevisionTurnoPorRals(
+  ralIds: string[]
+): Promise<Record<string, { total: number; rev: number }>> {
+  const ids = [...new Set(ralIds.filter((x) => x.trim()))]
+  if (ids.length === 0) return {}
+  const { data, error } = await dataClient
+    .from('ral_items')
+    .select('ral_id, rev_turno_at')
+    .in('ral_id', ids)
+    .limit(5000)
+  if (error) throw error
+  return agregarRevisionPorRals(
+    ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      ral_id: String(r.ral_id ?? ''),
+      rev_turno_at: (r.rev_turno_at as string | null) ?? null,
+    }))
+  )
 }
 
 export async function eliminarRal(id: string): Promise<void> {

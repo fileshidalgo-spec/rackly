@@ -53,6 +53,7 @@ import {
 import {
   listarRals,
   marcarRalBigMagic,
+  contarRevisionTurnoPorRals,
   eliminarRal,
   obtenerRalCompleta,
   type RalRegistro,
@@ -310,7 +311,26 @@ export function RqAtencionPanel({
       vivo = false
     }
   }, [filas, revTick])
+  // 2026-12-16 (2): ídem para los RALs — el chip de revisión de turno en la
+  // fila RAL al costado de Big Magic (mismo componente, otra tabla).
+  const [ralRevisiones, setRalRevisiones] = useState<Record<string, { total: number; rev: number }>>({})
+  useEffect(() => {
+    const ids = rals.map((r) => r.id).filter(Boolean)
+    if (ids.length === 0) return
+    let vivo = true
+    void contarRevisionTurnoPorRals(ids)
+      .then((mapa) => {
+        if (vivo) setRalRevisiones(mapa)
+      })
+      .catch(() => {
+        /* informativo: los chips se quedan como estaban */
+      })
+    return () => {
+      vivo = false
+    }
+  }, [rals, revTick])
   useRegistrosRealtime('rq_atencion_tomas', () => setRevTick((t) => t + 1))
+  useRegistrosRealtime('ral_items', () => setRevTick((t) => t + 1))
 
   /** Carga los RAL (lista unificada): se cargan completos, filtro/orden en
    *  cliente (atencion-unificada.ts). Volumen pequeño por jornada. */
@@ -803,6 +823,7 @@ export function RqAtencionPanel({
                   puedeBigMagic={puedeBigMagic}
                   bigMagicCargando={bigMagicIdCargando === f.ral.id}
                   onMarcarBigMagic={() => void toggleBigMagicRal(f.ral)}
+                  revision={ralRevisiones[f.ral.id]}
                 />
               )
             )}
@@ -1241,6 +1262,7 @@ function FilaRalTabla({
   onAtender,
   onEditar,
   onEliminar,
+  revision,
 }: {
   r: RalRegistro
   /** Big Magic (2026-12-01): marca «transacción ya hecha en Big Magic» —
@@ -1248,6 +1270,9 @@ function FilaRalTabla({
   puedeBigMagic: boolean
   bigMagicCargando: boolean
   onMarcarBigMagic: () => void
+  /** 2026-12-16: revisión de TURNO del RAL {total, rev} para el chip
+   *  verde/amarillo al costado de Big Magic (informativo, no clickeable). */
+  revision?: ResumenRevision
   puedeEliminar: boolean
   puedeEditar: boolean
   cargandoEdicion: boolean
@@ -1355,6 +1380,11 @@ function FilaRalTabla({
               Big Magic{r.bigMagicAtendido ? ' ✓' : ''}
             </Button>
           )}
+          {/* 2026-12-16: revisión de TURNO al costado de Big Magic — VERDE
+              cuando todos los artículos del RAL están revisados por el turno
+              siguiente, AMARILLO mientras falte alguno (informativo: el check
+              se marca en el detalle del RAL). */}
+          <ChipRevisionTurno resumen={revision} />
           {puedeEditar && (
             <Button
               variant="ghost"

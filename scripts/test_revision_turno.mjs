@@ -17,6 +17,7 @@ const {
   estadoRevisionTurno,
   agregarRevisionPorRq,
 } = require('../src/lib/rackly/rq-atencion')
+const { agregarRevisionPorRals } = require('../src/lib/rackly/ral')
 
 const fs = require('fs')
 const path = require('path')
@@ -36,6 +37,11 @@ const panel = fs.readFileSync(
 )
 const detalle = fs.readFileSync(
   path.join(process.cwd(), 'src', 'components', 'rackly', 'atencion', 'RqDetalle.tsx'),
+  'utf8'
+)
+const ralLib = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'rackly', 'ral.ts'), 'utf8')
+const ralDetalle = fs.readFileSync(
+  path.join(process.cwd(), 'src', 'components', 'rackly', 'atencion', 'RalDetalle.tsx'),
   'utf8'
 )
 
@@ -111,5 +117,47 @@ check('panel: UNA consulta por página (contarRevisionTurnoPorRqs)', panel.inclu
 check('panel: realtime del ledger refresca el chip en vivo', panel.includes("useRegistrosRealtime('rq_atencion_tomas'"))
 check('detalle: chip en la cabecera junto a Big Magic', detalle.includes('<ChipRevisionTurno resumen={revResumen} compacto />'))
 check('detalle: toggle optimista de la revisión de turno', detalle.includes('alMarcarRevision={alMarcarRevision}') && detalle.includes('marcandoRevId={tomaRevId}'))
+
+// ═══════════════════════════════════════════════════════════════════
+// 5) PARIDAD RAL (2026-12-16, 2ª parte del pedido) — verificaciones por
+//    artículo + chip en fila/cabecera (el ítem RAL es la línea del RQ)
+// ═══════════════════════════════════════════════════════════════════
+
+const mapaRal = agregarRevisionPorRals([
+  { ral_id: 'ralA', rev_turno_at: '2026-12-16T10:00' },
+  { ral_id: 'ralA', rev_turno_at: null },
+  { ral_id: 'ralB', rev_turno_at: '2026-12-16T11:00' },
+  { ral_id: '', rev_turno_at: 'x' },
+])
+check('RAL agregarRevisionPorRals: ralA total 2 · rev 1', mapaRal.ralA && mapaRal.ralA.total === 2 && mapaRal.ralA.rev === 1)
+check('RAL agregarRevisionPorRals: ralB verde (1/1)', mapaRal.ralB && mapaRal.ralB.total === 1 && mapaRal.ralB.rev === 1)
+check('RAL fila sin ral_id no contamina', !mapaRal[''])
+
+check('RAL marcarRalItemMovBigMagic llama la RPC con 3 parámetros', ralLib.includes("rpc('ral_item_marcar_mov_big_magic'") && ralLib.includes('p_marcado: marcado') && ralLib.includes('p_por: usuarioNombre.trim()'))
+check('RAL marcarRalItemRevision llama la RPC con 3 parámetros (sin defaults)', ralLib.includes("rpc('ral_item_marcar_revision'") && ralLib.includes('p_revisado_por: usuarioNombre.trim()'))
+check('RAL mapper mapea mov_big_magic y rev_turno_*', ralLib.includes('movBigMagic: f.mov_big_magic === true') && ralLib.includes("revTurnoAt: String(f.rev_turno_at ?? '')"))
+check('RAL conteo por página: UNA consulta con .in(ral_id, ids)', ralLib.includes("in('ral_id', ids)"))
+
+check('RAL detalle: columnas Mov. Big Magic + Revisado en la tabla', /Mov\. Big Magic/.test(ralDetalle) && ralDetalle.includes('title="Revisión del procedimiento por el turno siguiente'))
+check('RAL detalle: Mov. Big Magic se CONGELA con el Big Magic del encabezado', ralDetalle.includes('congeladoPorBigMagic={ral.bigMagicAtendido === true}'))
+check('RAL detalle: Mov. Big Magic exige atención previa en la UI', ralDetalle.includes('it.cantidadAtendida > 0'))
+check('RAL detalle: Revisado NUNCA se congela (independiente por diseño)', /revTurnoAt \?/.test(ralDetalle) && ralDetalle.includes('alMarcarRevision(it, true)'))
+check('RAL detalle: chip de revisión en la cabecera', ralDetalle.includes('<ChipRevisionTurno resumen={revResumen} compacto />'))
+check('RAL detalle: resumen derivado de los ítems (sin consulta extra)', ralDetalle.includes("items.filter((it) => it.revTurnoAt).length"))
+check('RAL detalle: realtime de ral_items para los checks en vivo', ralDetalle.includes("useRegistrosRealtime('ral_items'"))
+
+check('panel: chip en la fila RAL al costado de Big Magic', panel.includes('revision={ralRevisiones[f.ral.id]}'))
+check('panel: conteo RAL en UNA consulta (contarRevisionTurnoPorRals)', panel.includes('contarRevisionTurnoPorRals(ids)'))
+check('panel: realtime ral_items refresca los chips', panel.includes("useRegistrosRealtime('ral_items'"))
+
+const migracionRal = fs.readFileSync(
+  path.join(process.cwd(), 'supabase', 'migrations', '20261216_ral_verificaciones.sql'),
+  'utf8'
+)
+check('migración RAL: columnas mov_big_magic_* y rev_turno_*', migracionRal.includes('mov_big_magic boolean') && migracionRal.includes('rev_turno_at timestamptz'))
+check('migración RAL: la revisión NO tiene guard Big Magic (independiente)', (() => {
+  const m = migracionRal.match(/CREATE OR REPLACE FUNCTION public\.ral_item_marcar_revision[\s\S]*?AS \$function\$([\s\S]*?)\$function\$/)
+  return !!m && m[1].includes('rev_turno_at = CASE') && !m[1].includes('big_magic_atendido')
+})())
 
 console.log(`\nOK revision_turno: ${ok} checks`)

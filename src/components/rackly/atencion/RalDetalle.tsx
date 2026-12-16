@@ -28,11 +28,14 @@ import {
   atenderItemRal,
   revertirItemRal,
   obtenerRalCompleta,
+  marcarRalItemMovBigMagic,
+  marcarRalItemRevision,
   type RalRegistro,
   type RalItem,
 } from '@/lib/rackly/ral'
-import { puedeEditarSolicitudes } from '@/lib/rackly/permisos'
+import { puedeEditarSolicitudes, puedeMarcarBigMagic } from '@/lib/rackly/permisos'
 import { RalEditarDialog } from '@/components/rackly/atencion/RalEditarDialog'
+import { ChipRevisionTurno } from '@/components/rackly/atencion/ChipRevisionTurno'
 import { estadoDeItem, pendienteDeItem } from '@/lib/rackly/rq-atencion'
 import { aNumero } from '@/lib/rackly/formato'
 import { Badge } from '@/components/ui/badge'
@@ -53,6 +56,8 @@ import {
   ArrowLeft,
   Loader2,
   CheckCircle2,
+  Check,
+  Lock,
   PackageOpen,
   Undo2,
   Plus,
@@ -72,6 +77,155 @@ function fmt(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toLocaleString('es-PE', { maximumFractionDigits: 3 })
 }
 
+/** Fecha/hora Lima compacta para los tooltips de las verificaciones. */
+function fechaCorta(iso: string): string {
+  if (!iso) return ''
+  try {
+    return new Date(iso).toLocaleString('es-PE', {
+      timeZone: 'America/Lima',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+  } catch {
+    return iso.slice(0, 10)
+  }
+}
+
+/** Check «Mov. Big Magic» de un artículo (2026-12-16, paridad con el
+ *  desglose de la RQ): la atención quedó registrada en el ERP — se CONGELA
+ *  cuando el encabezado del RAL está confirmado en Big Magic (candado) y
+ *  exige atención previa (la BD rechaza con SIN_ATENCION). */
+function ChkMovBigMagic({
+  it,
+  puede,
+  congeladoPorBigMagic,
+  marcandoVerId,
+  alMarcarMovBigMagic,
+}: {
+  it: RalItem
+  puede: boolean
+  congeladoPorBigMagic: boolean
+  marcandoVerId: string | null
+  alMarcarMovBigMagic: (item: RalItem, nuevo: boolean) => void
+}) {
+  const tieneAtencion = it.cantidadAtendida > 0
+  const fMov = fechaCorta(it.movBigMagicAt)
+  const titleMov = congeladoPorBigMagic
+    ? it.movBigMagic
+      ? `Mov. Big Magic registrado por ${it.movBigMagicPor || '—'}${fMov ? ` · ${fMov}` : ''} — BLOQUEADO: el RAL ya está confirmado en Big Magic (desmarcar el Big Magic del encabezado re-abre el apartado)`
+      : 'BLOQUEADO: el RAL ya está confirmado en Big Magic — el check «Mov. Big Magic» no se puede cambiar'
+    : !tieneAtencion
+      ? 'Sin atención: atiende el artículo antes de marcar Mov. Big Magic'
+      : it.movBigMagic
+        ? puede
+          ? `Mov. Big Magic registrado por ${it.movBigMagicPor || '—'}${fMov ? ` · ${fMov}` : ''} — clic para QUITAR la marca (solo informativo)`
+          : `Mov. Big Magic registrado por ${it.movBigMagicPor || '—'}${fMov ? ` · ${fMov}` : ''} (solo informativo)`
+        : puede
+          ? 'Marcar: la atención de este artículo YA QUEDÓ registrada en Big Magic (solo informativo — no cambia cantidades)'
+          : 'Sin marca Mov. Big Magic (solo almacenero/supervisores/admin pueden marcarlo)'
+  const chk = 'inline-flex h-[18px] w-[18px] items-center justify-center rounded border bg-white text-transparent disabled:opacity-50'
+  return (
+    <span title={titleMov} className="inline-flex">
+      {it.movBigMagic ? (
+        puede && !congeladoPorBigMagic ? (
+          <button
+            type="button"
+            disabled={marcandoVerId === it.id}
+            aria-label="Quitar la marca Mov. Big Magic"
+            className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+            onClick={() => alMarcarMovBigMagic(it, false)}
+          >
+            {marcandoVerId === it.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+            {it.movBigMagicPor || 'SÍ'}
+          </button>
+        ) : congeladoPorBigMagic ? (
+          <Lock className="h-3.5 w-3.5 text-slate-400" />
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700">
+            <Check className="h-3 w-3" /> {it.movBigMagicPor || 'SÍ'}
+          </span>
+        )
+      ) : puede && !congeladoPorBigMagic && tieneAtencion ? (
+        <button
+          type="button"
+          disabled={marcandoVerId === it.id}
+          aria-label="Marcar Mov. Big Magic"
+          className={`${chk} border-slate-300 hover:border-emerald-400 hover:bg-emerald-50`}
+          onClick={() => alMarcarMovBigMagic(it, true)}
+        >
+          {marcandoVerId === it.id ? <Loader2 className="h-3 w-3 animate-spin text-slate-400" /> : <Check className="h-3 w-3" />}
+        </button>
+      ) : congeladoPorBigMagic ? (
+        <Lock className="h-3.5 w-3.5 text-slate-400" />
+      ) : (
+        <span className="text-slate-300">—</span>
+      )}
+    </span>
+  )
+}
+
+/** Check «Revisado» de un artículo (2026-12-16, paridad con la RQ): la
+ *  revisión del PROCEDIMIENTO del turno siguiente — SOLO registra quién y
+ *  cuándo; nunca se congela, no interfiere con Big Magic ni cantidades. */
+function ChkRevisado({
+  it,
+  puede,
+  marcandoRevId,
+  alMarcarRevision,
+}: {
+  it: RalItem
+  puede: boolean
+  marcandoRevId: string | null
+  alMarcarRevision: (item: RalItem, nuevo: boolean) => void
+}) {
+  const fRev = fechaCorta(it.revTurnoAt)
+  const titleRev = it.revTurnoAt
+    ? puede
+      ? `Revisado por ${it.revTurnoPor || '—'}${fRev ? ` · ${fRev}` : ''} — clic para QUITAR la revisión (solo registra quién; no interfiere con nada)`
+      : `Revisado por ${it.revTurnoPor || '—'}${fRev ? ` · ${fRev}` : ''} (revisión del turno siguiente)`
+    : puede
+      ? 'Revisión del turno SIGUIENTE: marca que revisaste la atención de este artículo (solo registra quién y cuándo — no cambia cantidades ni Big Magic)'
+      : 'Pendiente de revisión de turno (solo almacenero/supervisores/admin pueden marcarlo)'
+  const chk = 'inline-flex h-[18px] w-[18px] items-center justify-center rounded border bg-white text-transparent disabled:opacity-50'
+  return (
+    <span title={titleRev} className="inline-flex">
+      {it.revTurnoAt ? (
+        puede ? (
+          <button
+            type="button"
+            disabled={marcandoRevId === it.id}
+            aria-label="Quitar la revisión de turno"
+            className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1 py-0 text-[9px] font-semibold text-sky-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+            onClick={() => alMarcarRevision(it, false)}
+          >
+            {marcandoRevId === it.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+            {it.revTurnoPor || 'SÍ'}
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1 py-0 text-[9px] font-semibold text-sky-700">
+            <Check className="h-3 w-3" /> {it.revTurnoPor || 'SÍ'}
+          </span>
+        )
+      ) : puede ? (
+        <button
+          type="button"
+          disabled={marcandoRevId === it.id}
+          aria-label="Marcar revisión de turno"
+          className={`${chk} border-slate-300 hover:border-sky-400 hover:bg-sky-50`}
+          onClick={() => alMarcarRevision(it, true)}
+        >
+          {marcandoRevId === it.id ? <Loader2 className="h-3 w-3 animate-spin text-slate-400" /> : <Check className="h-3 w-3" />}
+        </button>
+      ) : (
+        <span className="text-slate-300">—</span>
+      )}
+    </span>
+  )
+}
+
 /** Atención pendiente de confirmar (item + cantidad digitada). */
 type ConfirmacionAtender = { item: RalItem; cantidad: number; vencimiento: VencimientoAtencion }
 
@@ -82,6 +236,9 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
   const { perfil } = useAuth()
   // Edición (2026-11-12, paridad RQ): espejo del guard de la RPC ral_editar.
   const puedeEditar = puedeEditarSolicitudes(perfil)
+  // Verificaciones (2026-12-16, paridad RQ): mismos roles que Big Magic —
+  // la BD lo revalida en las RPC (Mov. Big Magic + Revisado por artículo).
+  const puedeVerificaciones = puedeMarcarBigMagic(perfil)
   const [ral, setRal] = useState<RalRegistro | null>(null)
   const [items, setItems] = useState<RalItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -135,6 +292,74 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
     void cargar()
   }, [cargar])
   useRegistrosRealtime('rals', recargar)
+  // 2026-12-16: los checks por artículo (Mov. Big Magic / Revisado) solo
+  // tocan ral_items → canal propio para verlos en vivo entre usuarios.
+  useRegistrosRealtime('ral_items', recargar)
+
+  /** Verificaciones por ARTÍCULO (2026-12-16, paridad con el desglose RQ —
+   *  el ítem RAL es el equivalente de la línea del RQ). Optimistas +
+   *  reconciliación con la BD vía cargar(). El check «Mov. Big Magic» se
+   *  CONGELA cuando el encabezado del RAL está confirmado en Big Magic
+   *  (la RPC lo revalida con RAL_BLOQUEADO); «Revisado» nunca se congela. */
+  const [verId, setVerId] = useState<string | null>(null)
+  const [revId, setRevId] = useState<string | null>(null)
+  const alMarcarMovBigMagic = useCallback(
+    async (item: RalItem, nuevo: boolean) => {
+      setVerId(item.id)
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                movBigMagic: nuevo,
+                movBigMagicPor: nuevo ? perfil?.nombre || perfil?.correo || '' : '',
+                movBigMagicAt: nuevo ? new Date().toISOString() : '',
+              }
+            : it
+        )
+      )
+      try {
+        await marcarRalItemMovBigMagic(item.id, nuevo, perfil?.nombre || perfil?.correo || '')
+      } catch (err: unknown) {
+        const message = mensajeError(err)
+        toast.error(nuevo ? 'No se pudo marcar Mov. Big Magic' : 'No se pudo quitar la marca', {
+          description: message,
+        })
+        void cargar()
+      } finally {
+        setVerId(null)
+      }
+    },
+    [perfil, cargar]
+  )
+  const alMarcarRevision = useCallback(
+    async (item: RalItem, nuevo: boolean) => {
+      setRevId(item.id)
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                revTurnoAt: nuevo ? new Date().toISOString() : '',
+                revTurnoPor: nuevo ? perfil?.nombre || perfil?.correo || '' : '',
+              }
+            : it
+        )
+      )
+      try {
+        await marcarRalItemRevision(item.id, nuevo, perfil?.nombre || perfil?.correo || '')
+      } catch (err: unknown) {
+        const message = mensajeError(err)
+        toast.error(nuevo ? 'No se pudo marcar la revisión de turno' : 'No se pudo quitar la revisión', {
+          description: message,
+        })
+        void cargar()
+      } finally {
+        setRevId(null)
+      }
+    },
+    [perfil, cargar]
+  )
 
   function abrirConfirmacion(item: RalItem) {
     // Igual que la RQ: aNumero lee coma decimal (Task 20 M2).
@@ -252,6 +477,9 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
   }
 
   const atendidos = items.filter((it) => estadoDeItem(it) === 'Atendido').length
+  // 2026-12-16: resumen de la revisión de turno DERIVADO de los ítems (sin
+  // consulta extra) — alimenta el chip verde/amarillo de la cabecera.
+  const revResumen = { total: items.length, rev: items.filter((it) => it.revTurnoAt).length }
   const cantSolicitada = items.reduce((s, it) => s + it.cantidad, 0)
   const cantAtendida = items.reduce((s, it) => s + it.cantidadAtendida, 0)
   // Con sobreatención el avance puede pasar del 100%: la barra se satura en 100.
@@ -295,6 +523,9 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
                 <Pencil className="h-3.5 w-3.5" /> Editar
               </Button>
             )}
+            {/* 2026-12-16: revisión de TURNO — VERDE cuando todos los
+                artículos están revisados, AMARILLO mientras falte alguno. */}
+            <ChipRevisionTurno resumen={revResumen} compacto />
             <Badge variant="outline" className={`${ESTADO_RAL_CLASE[ral.estado] ?? ''}`}>
               {ral.estado}
             </Badge>
@@ -343,12 +574,20 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
               <th className="px-3 py-2 w-[100px] text-right">Atendido</th>
               <th className="px-3 py-2 w-[100px] text-right">Pendiente</th>
               <th className="px-3 py-2 w-[190px]">Atender</th>
+              {/* 2026-12-16: verificaciones por artículo (paridad con el
+                  desglose de la RQ) — informativas, la BD revalida el rol. */}
+              <th className="px-3 py-2 w-[110px] text-center" title="La atención de este artículo quedó registrada en el sistema Big Magic">
+                Mov. Big Magic
+              </th>
+              <th className="px-3 py-2 w-[90px] text-center" title="Revisión del procedimiento por el turno siguiente (solo registra quién y cuándo)">
+                Revisado
+              </th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 && (
               <tr>
-                <td colSpan={8} className="text-center text-sm text-slate-400 py-10">
+                <td colSpan={10} className="text-center text-sm text-slate-400 py-10">
                   Sin materiales registrados en este RAL.
                 </td>
               </tr>
@@ -467,6 +706,24 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
                       </div>
                     )}
                   </td>
+                  {/* 2026-12-16: verificaciones por artículo (paridad RQ). */}
+                  <td className="px-3 py-2 text-center">
+                    <ChkMovBigMagic
+                      it={it}
+                      puede={puedeVerificaciones}
+                      congeladoPorBigMagic={ral.bigMagicAtendido === true}
+                      marcandoVerId={verId}
+                      alMarcarMovBigMagic={(i, n) => void alMarcarMovBigMagic(i, n)}
+                    />
+                  </td>
+                  <td className="px-3 py-2 text-center">
+                    <ChkRevisado
+                      it={it}
+                      puede={puedeVerificaciones}
+                      marcandoRevId={revId}
+                      alMarcarRevision={(i, n) => void alMarcarRevision(i, n)}
+                    />
+                  </td>
                 </tr>
               )
             })}
@@ -518,6 +775,28 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
                   Vence: <b>{it.fechaVencimiento}</b>
                 </p>
               ) : null}
+              {/* 2026-12-16: verificaciones por artículo (paridad RQ). */}
+              <div className="flex items-center gap-4 text-[11px]">
+                <span className="text-slate-500 flex items-center gap-1.5">
+                  Mov. Big Magic
+                  <ChkMovBigMagic
+                    it={it}
+                    puede={puedeVerificaciones}
+                    congeladoPorBigMagic={ral.bigMagicAtendido === true}
+                    marcandoVerId={verId}
+                    alMarcarMovBigMagic={(i, n) => void alMarcarMovBigMagic(i, n)}
+                  />
+                </span>
+                <span className="text-slate-500 flex items-center gap-1.5">
+                  Revisado
+                  <ChkRevisado
+                    it={it}
+                    puede={puedeVerificaciones}
+                    marcandoRevId={revId}
+                    alMarcarRevision={(i, n) => void alMarcarRevision(i, n)}
+                  />
+                </span>
+              </div>
               {pendiente > 0 || excedenteAbierto[it.id] ? (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Input

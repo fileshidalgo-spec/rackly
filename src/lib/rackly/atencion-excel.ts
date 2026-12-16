@@ -215,6 +215,7 @@ export function filasHojaCierres(cierres: CierreAlmacen[]): Record<string, strin
       return {
         'Nº': i + 1,
         'Fecha de almacén': c.fechaAlmacen,
+        'Turno cerrado': c.turno,
         'Cerró': c.cerradoPor,
         'Fecha real cierre': fecha,
         'Hora real cierre': hora,
@@ -508,7 +509,7 @@ export async function exportarExcelAtencion(
   if (cierres && cierres.length > 0) {
     const wsCie = XLSX.utils.json_to_sheet(filasHojaCierres(cierres))
     estilizarTabla(wsCie, XLSX, [
-      { wch: 5 }, { wch: 16 }, { wch: 28 }, { wch: 17 }, { wch: 16 },
+      { wch: 5 }, { wch: 16 }, { wch: 12 }, { wch: 28 }, { wch: 17 }, { wch: 16 },
     ])
     XLSX.utils.book_append_sheet(wb, wsCie, 'Cierres')
   }

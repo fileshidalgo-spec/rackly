@@ -18,6 +18,8 @@ import { dataClient } from '@/lib/supabase/client'
 export type CierreAlmacen = {
   id: string
   fechaAlmacen: string
+  /** Turno de la JORNADA que fijó el almacenero al cerrar (T1/T2). */
+  turno: string
   cerradoPor: string
   cerradoAt: string
 }
@@ -28,6 +30,7 @@ function filaACierre(f: Fila): CierreAlmacen {
   return {
     id: String(f.id ?? ''),
     fechaAlmacen: String(f.fecha_almacen ?? '').slice(0, 10),
+    turno: String(f.turno ?? ''),
     cerradoPor: String(f.cerrado_por ?? ''),
     cerradoAt: String(f.cerrado_at ?? ''),
   }
@@ -40,14 +43,30 @@ export async function obtenerFechaOperativa(): Promise<string> {
   return String(data ?? '').slice(0, 10)
 }
 
-/** Cierra el almacén con la fecha indicada (solo almacenero/admin — la BD revalida). */
-export async function cerrarAlmacen(fecha: string, usuarioNombre: string): Promise<string> {
+/** Cierra el almacén con la FECHA y el TURNO de la jornada (solo
+ *  almacenero/admin — la BD revalida). Ambos quedan VIGENTES para todo
+ *  movimiento nuevo; queda auditado en almacen_cierres. */
+export async function cerrarAlmacen(
+  fecha: string,
+  usuarioNombre: string,
+  turno: TurnoCurso
+): Promise<string> {
   const { data, error } = await dataClient.rpc('almacen_cerrar', {
     p_fecha: fecha,
     p_por: usuarioNombre.trim(),
+    p_turno: turno,
   })
   if (error) throw error
   return String(data ?? fecha).slice(0, 10)
+}
+
+/** Turno OPERATIVO vigente — el que fijó el almacenero al CERRAR la jornada
+ *  (RPC almacen_turno_vigente; bootstrap sin cierres → regla hora Lima). */
+export async function obtenerTurnoOperativa(): Promise<TurnoCurso> {
+  const { data, error } = await dataClient.rpc('almacen_turno_vigente')
+  if (error) throw error
+  const t = String(data ?? '').trim().toUpperCase()
+  return t === 'T2' ? 'T2' : 'T1'
 }
 
 /** Historial de cierres (auditoría + hoja «Cierres» del Excel del reporte). */
@@ -80,15 +99,6 @@ export function turnoPorHoraLima(d: Date = new Date()): 'T1' | 'T2' {
 
 export type TurnoCurso = 'T1' | 'T2'
 
-const TURNO_CURSO_KEY = 'rackly.turno-curso'
-
-/** Turno EN CURSO del operador (elige en el panel; default por hora Lima). */
-export function turnoEnCurso(): 'T1' | 'T2' {
-  if (typeof window === 'undefined') return turnoPorHoraLima()
-  const guardado = window.localStorage.getItem(TURNO_CURSO_KEY)
-  return guardado === 'T1' || guardado === 'T2' ? guardado : turnoPorHoraLima()
-}
-
-export function setTurnoEnCurso(t: 'T1' | 'T2'): void {
-  if (typeof window !== 'undefined') window.localStorage.setItem(TURNO_CURSO_KEY, t)
-}
+/** El TURNO ya NO lo escoje cada operador (localStorage eliminado): lo fija
+ *  el CIERRE de la jornada (almacen_turno_vigente). turnoPorHoraLima queda
+ *  solo como fallback visual/evaluación de la regla del almacén. */

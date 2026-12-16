@@ -13,7 +13,6 @@
  */
 const {
   turnoPorHoraLima,
-  turnoEnCurso,
 } = require('../src/lib/rackly/cierre-almacen')
 const {
   construirTablero,
@@ -117,10 +116,10 @@ check('hoja Salidas: columna «Hora real» (cronológica, mismo origen que Fecha
 
 // listarCierres devuelve DESC (nuevo primero) → la hoja debe quedar ASC:
 const filaCierre = filasHojaCierres([
-  { id: 'c2', fechaAlmacen: '2026-12-16', cerradoPor: 'Almacenero', cerradoAt: '2026-12-17T13:00:00Z' },
-  { id: 'c1', fechaAlmacen: '2026-12-15', cerradoPor: 'Almacenero', cerradoAt: '2026-12-16T12:30:00Z' },
+  { id: 'c2', fechaAlmacen: '2026-12-16', turno: 'T1', cerradoPor: 'Almacenero', cerradoAt: '2026-12-17T13:00:00Z' },
+  { id: 'c1', fechaAlmacen: '2026-12-15', turno: 'T2', cerradoPor: 'Almacenero', cerradoAt: '2026-12-16T12:30:00Z' },
 ])[0]
-check('hoja Cierres: cronológica ASC y con hora real Lima', filaCierre['Fecha de almacén'] === '2026-12-15' && filaCierre['Cerró'] === 'Almacenero' && filaCierre['Hora real cierre'] === '07:30')
+check('hoja Cierres: cronológica ASC · hora real Lima · TURNO cerrado', filaCierre['Fecha de almacén'] === '2026-12-15' && filaCierre['Cerró'] === 'Almacenero' && filaCierre['Hora real cierre'] === '07:30' && filaCierre['Turno cerrado'] === 'T2')
 
 // ═══════════════════════════════════════════════════════════════════
 // 6) Forma — lib, RPCs, permisos, panel y migración
@@ -128,26 +127,28 @@ check('hoja Cierres: cronológica ASC y con hora real Lima', filaCierre['Fecha d
 
 const libCierre = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'rackly', 'cierre-almacen.ts'), 'utf8')
 check('lib: fecha vigente vía RPC (una sola fuente de verdad)', libCierre.includes("rpc('almacen_fecha_vigente')"))
-check('lib: cerrar llama almacen_cerrar con p_fecha + p_por', libCierre.includes("rpc('almacen_cerrar'") && libCierre.includes('p_fecha: fecha') && libCierre.includes('p_por: usuarioNombre.trim()'))
-check('lib: turno en curso persistido (selector del panel)', libCierre.includes('TURNO_CURSO_KEY'))
+check('lib: cerrar llama almacen_cerrar con fecha + turno (jornada)', libCierre.includes("rpc('almacen_cerrar'") && libCierre.includes('p_turno: turno'))
+check('lib: turno operativo vía RPC (una sola fuente de verdad)', libCierre.includes("rpc('almacen_turno_vigente')"))
+check('lib: sin localStorage — el operador ya NO escoge turno', !libCierre.includes('localStorage.getItem'))
 
 check('permisos: cierre solo admin/almacenero', puedeCerrarAlmacen({ rol: 'almacenero' }) === true && puedeCerrarAlmacen({ rol: 'admin' }) === true && puedeCerrarAlmacen({ rol: 'supervisor_almacen' }) === false)
 
 const libRq = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'rackly', 'rq-atencion.ts'), 'utf8')
-check('atenderItemRq envía p_turno (siempre, sin defaults)', libRq.includes('p_turno: turno ?? turnoEnCurso()'))
-check('revertirItemRq envía p_turno', /rq_revertir_item[\s\S]{0,200}p_turno: turno \?\? turnoEnCurso\(\)/.test(libRq))
+check('atenderItemRq envía p_turno (siempre; vacío → la BD estampa el VIGENTE)', libRq.includes("p_turno: turno ?? ''"))
+check('revertirItemRq envía p_turno', /rq_revertir_item[\s\S]{0,200}p_turno: turno \?\? ''/.test(libRq))
 const libRal = fs.readFileSync(path.join(process.cwd(), 'src', 'lib', 'rackly', 'ral.ts'), 'utf8')
-check('atenderItemRal envía p_turno', libRal.includes('p_turno: turno ?? turnoEnCurso()'))
+check('atenderItemRal envía p_turno', libRal.includes("p_turno: turno ?? ''"))
 
 const panel = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'rackly', 'atencion', 'RqAtencionPanel.tsx'), 'utf8')
 check('panel: barra de fecha operativa vigente', panel.includes('Fecha de almacén:') && panel.includes('obtenerFechaOperativa()'))
 check('panel: botón Cerrar almacén con guard de rol', panel.includes('Cerrar almacén') && panel.includes('puedeCerrarAlmacen(perfil)'))
-check('panel: selector de turno en curso', panel.includes('Turno en curso') && panel.includes('alCambiarTurno'))
+check('panel: chips informativos del turno de la jornada (no editable)', panel.includes('Turno de la jornada') && !panel.includes('alCambiarTurno'))
+check('panel: dialog de cierre escoge FECHA y TURNO', panel.includes('cierreTurno') && panel.includes('Turno de la jornada'))
 check('panel: realtime de almacen_cierres', panel.includes("useRegistrosRealtime('almacen_cierres'"))
 check('panel: dialog de cierre llama la RPC', panel.includes('ejecutarCerrarAlmacen') && panel.includes('cerrarAlmacen(cierreFecha'))
 const detalleRq = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'rackly', 'atencion', 'RqDetalle.tsx'), 'utf8')
 const detalleRal = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'rackly', 'atencion', 'RalDetalle.tsx'), 'utf8')
-check('detalles RQ/RAL atienden con el turno en curso', detalleRq.includes('turnoEnCurso()') && detalleRal.includes('turnoEnCurso()'))
+check('detalles RQ/RAL ya no fuerzan turno (la BD estampa el vigente del cierre)', !detalleRq.includes('turnoEnCurso()') && !detalleRal.includes('turnoEnCurso()'))
 
 const migracion = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261216_cierre_almacen.sql'), 'utf8')
 check('migración: tabla almacen_cierres auditada', migracion.includes('CREATE TABLE IF NOT EXISTS public.almacen_cierres') && migracion.includes('cerrado_por'))
@@ -157,6 +158,9 @@ check('migración: trigger universal de datación (tomas)', migracion.includes('
 check('migración: backfill histórico por hora Lima', migracion.includes("AT TIME ZONE 'America/Lima'"))
 check('migración: índices para el reporte', migracion.includes('idx_tomas_fecha_almacen') && migracion.includes('idx_ral_items_fecha_almacen'))
 check('migración: RPCs v12/v13 con p_turno y estampado', migracion.includes('p_turno text') && migracion.includes('turno_almacen_normalizado(p_turno)'))
+const migraTurno = fs.readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261216b_cierre_turno.sql'), 'utf8')
+check('migración v2: el CIERRE fija el TURNO (columna + RPC 3 args)', migraTurno.includes('ADD COLUMN IF NOT EXISTS turno') && migraTurno.includes('almacen_cerrar(p_fecha date, p_por text, p_turno text)'))
+check('migración v2: turno VIGENTE como fuente (fallback hora Lima solo bootstrap)', migraTurno.includes('almacen_turno_vigente()') && migraTurno.includes("RETURN almacen_turno_vigente();"))
 check('migración: sobreescrituras limpias de overloads viejos', migracion.includes('DROP FUNCTION IF EXISTS public.rq_atender_item(uuid, numeric, text, jsonb, date, boolean)'))
 
 const hook = fs.readFileSync(path.join(process.cwd(), 'src', 'hooks', 'useRegistrosRealtime.ts'), 'utf8')
@@ -165,7 +169,7 @@ check('hook: canal realtime almacen_cierres', hook.includes("'almacen_cierres'")
 // fechaLimaISO sigue intacto (hora real de auditoría)
 check('fechaLimaISO conserva el reloj Lima (auditoría, frontera de día)', fechaLimaISO('2026-12-16T05:00:00Z') === '2026-12-16' && fechaLimaISO('2026-12-17T04:59:00Z') === '2026-12-16' && fechaLimaISO('2026-12-17T05:00:00Z') === '2026-12-17')
 
-// turnoEnCurso sin localStorage (SSR) cae a la hora — no explota
-check('turnoEnCurso es total (sin window no explota)', turnoEnCurso() === 'T1' || turnoEnCurso() === 'T2')
+// turnoPorHoraLima queda como regla del almacén (fallback bootstrap/evaluación)
+check('turnoPorHoraLima sigue disponible (regla 07:45–19:44)', turnoPorHoraLima(new Date('2026-12-16T12:45:00Z')) === 'T1')
 
 console.log(`\nOK cierre_almacen: ${ok} checks`)

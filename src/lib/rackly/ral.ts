@@ -14,7 +14,6 @@
  *   · Respaldo (RPC no disponible): insert en 2 fases CON recuperación.
  */
 
-import { turnoEnCurso } from '@/lib/rackly/cierre-almacen'
 import { dataClient } from '@/lib/supabase/client'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
 import type { VencimientoAtencion } from './rq-atencion'
@@ -653,9 +652,9 @@ export async function atenderItemRal(
   cantidad: number,
   usuarioNombre: string,
   vencimiento?: VencimientoAtencion,
-  /** 2026-12-16 (cierre de almacén): turno EN CURSO del operador — datación
-   *  operativa; la hora real queda en atendido_en. Opcional: sin argumento
-   *  usa el turno en curso (selector del panel). */
+  /** 2026-12-16b (cierre de almacén): datación operativa — la FECHA y el
+   *  TURNO de la jornada los fija el CIERRE. Vacío → la BD estampa el
+   *  turno VIGENTE; la hora real queda en atendido_en. */
   turno?: string
 ): Promise<RalItem> {
   // Convención sin_defaults: siempre se envían TODOS los parámetros.
@@ -665,7 +664,7 @@ export async function atenderItemRal(
     p_usuario: usuarioNombre,
     p_fecha_vencimiento: vencimiento ? vencimiento.fecha : null,
     p_sin_vencimiento: vencimiento ? vencimiento.sin : false,
-    p_turno: turno ?? turnoEnCurso(),
+    p_turno: turno ?? '',
   })
   if (!error && data) return filaARalItem(data as FilaRal)
 

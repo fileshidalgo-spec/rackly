@@ -33,7 +33,6 @@ import {
   type RalRegistro,
   type RalItem,
 } from '@/lib/rackly/ral'
-import { turnoEnCurso } from '@/lib/rackly/cierre-almacen'
 import { puedeEditarSolicitudes, puedeMarcarBigMagic } from '@/lib/rackly/permisos'
 import { RalEditarDialog } from '@/components/rackly/atencion/RalEditarDialog'
 import { ChipRevisionTurno } from '@/components/rackly/atencion/ChipRevisionTurno'
@@ -396,8 +395,7 @@ export function RalDetalle({ ralId, onVolver }: { ralId: string; onVolver: () =>
         conf.item.id,
         conf.cantidad,
         perfil?.nombre || perfil?.correo || '',
-        conf.vencimiento,
-        turnoEnCurso()
+        conf.vencimiento
       )
       setItems((prev) => prev.map((it) => (it.id === actualizado.id ? actualizado : it)))
       setCantidades((prev) => ({ ...prev, [actualizado.id]: String(pendienteDeItem(actualizado) || '') }))

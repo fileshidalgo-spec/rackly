@@ -48,7 +48,6 @@ import {
   getCachedCatalogo,
   type CatalogoItem,
 } from '@/lib/rackly/catalogo'
-import { turnoEnCurso } from '@/lib/rackly/cierre-almacen'
 import { calcularTurnoRecepcion } from '@/lib/rackly/turno'
 import { LINEAS_OPCIONES, esLineaCanonica } from '@/lib/rackly/lineas'
 import { aNumero } from '@/lib/rackly/formato'
@@ -330,7 +329,7 @@ export function RqEditarDialog({
         })
         if (!r.ok) throw new Error(r.fallo?.mensaje ?? 'No se pudo revertir con origen')
       } else {
-        await revertirItemRq(f.id, f.atendida, turnoEnCurso())
+        await revertirItemRq(f.id, f.atendida)
       }
       const completa = await obtenerRqCompleta(rq.id)
       setFilas(completa.items.length > 0 ? completa.items.map(filaDeItem) : [filaVacia()])

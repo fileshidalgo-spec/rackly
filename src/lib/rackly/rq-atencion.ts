@@ -16,7 +16,6 @@
  *     con respaldo optimista si la RPC no estuviera disponible.
  */
 
-import { turnoEnCurso } from '@/lib/rackly/cierre-almacen'
 import { dataClient } from '@/lib/supabase/client'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
 import { FECHA_INICIO_TRANSITO } from '@/lib/rackly/transito-core'
@@ -1214,9 +1213,9 @@ export async function atenderItemRq(
   usuarioNombre: string,
   tomas?: TomaUbicacion[],
   vencimiento?: VencimientoAtencion,
-  /** 2026-12-16 (cierre de almacén): turno EN CURSO elegido por el
-   *  operador — datación operativa; la hora real queda en creado_en.
-   *  Opcional: sin argumento usa el turno en curso (selector del panel). */
+  /** 2026-12-16b (cierre de almacén): datación operativa — la FECHA y el
+   *  TURNO de la jornada los fija el CIERRE del almacenero. Vacío → la BD
+   *  estampa el turno VIGENTE; la hora real queda en creado_en. */
   turno?: string
 ): Promise<RqItem> {
   // Convención sin_defaults (pgrst203): SIEMPRE se envían TODOS los
@@ -1230,7 +1229,7 @@ export async function atenderItemRq(
     p_toma: payloadRpcTomas(tomas),
     p_fecha_vencimiento: vencimiento ? vencimiento.fecha : null,
     p_sin_vencimiento: vencimiento ? vencimiento.sin : false,
-    p_turno: turno ?? turnoEnCurso(),
+    p_turno: turno ?? '',
   }
   const { data, error } = await dataClient.rpc('rq_atender_item', args)
   if (!error && data) return mapItem(data as Record<string, unknown>)
@@ -1273,13 +1272,13 @@ export async function atenderItemRq(
 export async function revertirItemRq(
   itemId: string,
   cantidad: number,
-  /** 2026-12-16: turno en curso del operador — datación operativa de la reversa. */
+  /** 2026-12-16b: datación operativa de la reversa — turno VIGENTE del cierre. */
   turno?: string
 ): Promise<RqItem> {
   const { data, error } = await dataClient.rpc('rq_revertir_item', {
     p_item_id: itemId,
     p_cantidad: cantidad,
-    p_turno: turno ?? turnoEnCurso(),
+    p_turno: turno ?? '',
   })
   if (!error && data) return mapItem(data as Record<string, unknown>)
 

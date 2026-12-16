@@ -119,7 +119,7 @@ import {
   CalendarClock,
   CalendarCheck2,
 } from 'lucide-react'
-import { turnoEnCurso, setTurnoEnCurso, obtenerFechaOperativa, cerrarAlmacen, type TurnoCurso } from '@/lib/rackly/cierre-almacen'
+import { obtenerFechaOperativa, obtenerTurnoOperativa, cerrarAlmacen, type TurnoCurso } from '@/lib/rackly/cierre-almacen'
 import { mensajeError } from '@/lib/rackly/errores'
 import { hoyLimaISO } from '@/lib/rackly/formato'
 import { puedeCerrarAlmacen } from '@/lib/rackly/permisos'
@@ -350,35 +350,37 @@ export function RqAtencionPanel({
   // movimiento nuevo; el turno en curso lo elige el operador. El reloj
   // real corre en paralelo solo como auditoría («hora real»).
   const [fechaOperativa, setFechaOperativa] = useState('')
-  const [turnoCurso, setTurnoCursoState] = useState<TurnoCurso>(turnoEnCurso())
+  const [turnoOperativa, setTurnoOperativa] = useState<TurnoCurso | ''>('')
   const [cierreAbierto, setCierreAbierto] = useState(false)
   const [cierreFecha, setCierreFecha] = useState('')
+  const [cierreTurno, setCierreTurno] = useState<TurnoCurso>('T1')
   const [cerrando, setCerrando] = useState(false)
-  const cargarFechaOperativa = useCallback(async () => {
+  // FECHA + TURNO operativos: los fija el CIERRE del almacenero al iniciar
+  // su jornada (una sola fuente de verdad). El operador ya no escoge nada:
+  // el realtime refresca la barra de todos al instante.
+  const cargarOperativos = useCallback(async () => {
     try {
-      setFechaOperativa(await obtenerFechaOperativa())
+      const [f, t] = await Promise.all([obtenerFechaOperativa(), obtenerTurnoOperativa()])
+      setFechaOperativa(f)
+      setTurnoOperativa(t)
     } catch {
       /* informativo: la barra queda con «…» y se reintenta al próximo evento */
     }
   }, [])
   useEffect(() => {
-    void cargarFechaOperativa()
-  }, [cargarFechaOperativa])
-  useRegistrosRealtime('almacen_cierres', () => void cargarFechaOperativa())
-
-  function alCambiarTurno(t: TurnoCurso) {
-    setTurnoCursoState(t)
-    setTurnoEnCurso(t)
-  }
+    void cargarOperativos()
+  }, [cargarOperativos])
+  useRegistrosRealtime('almacen_cierres', () => void cargarOperativos())
 
   async function ejecutarCerrarAlmacen() {
     if (cerrando) return
     setCerrando(true)
     try {
-      const fecha = await cerrarAlmacen(cierreFecha, perfil?.nombre || perfil?.correo || '')
+      const fecha = await cerrarAlmacen(cierreFecha, perfil?.nombre || perfil?.correo || '', cierreTurno)
       setFechaOperativa(fecha)
-      toast.success(`Almacén cerrado con fecha ${fecha}`, {
-        description: 'Todo movimiento nuevo (RQ y RAL) se registrará con esta fecha de almacén y el turno en curso — aunque el RQ sea de otro día.',
+      setTurnoOperativa(cierreTurno)
+      toast.success(`Almacén cerrado: fecha ${fecha} · turno ${cierreTurno}`, {
+        description: 'Todo movimiento nuevo (RQ y RAL) se registrará con esta fecha de almacén y este turno de la jornada — aunque el RQ sea de otro día.',
       })
       setCierreAbierto(false)
     } catch (err: unknown) {
@@ -713,21 +715,19 @@ export function RqAtencionPanel({
           <span className="text-slate-400"> · los movimientos nuevos se registran con esta fecha y este turno</span>
         </span>
         <div className="flex items-center gap-1.5 sm:ml-auto">
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Turno en curso</span>
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Turno de la jornada</span>
           {(['T1', 'T2'] as TurnoCurso[]).map((t) => (
-            <button
+            <span
               key={t}
-              type="button"
-              onClick={() => alCambiarTurno(t)}
               title={t === 'T1' ? 'Turno 1 (07:45–19:45)' : 'Turno 2 (19:45–07:44)'}
-              className={`h-7 w-11 rounded-md border text-xs font-bold transition ${
-                turnoCurso === t
+              className={`inline-flex h-7 w-11 items-center justify-center rounded-md border text-xs font-bold ${
+                turnoOperativa === t
                   ? 'border-teal-500 bg-teal-500 text-white shadow-sm'
-                  : 'border-slate-300 bg-white text-slate-500 hover:border-teal-300 hover:text-teal-600'
+                  : 'border-slate-200 bg-white text-slate-300'
               }`}
             >
               {t}
-            </button>
+            </span>
           ))}
           {puedeCerrarAlmacen(perfil) && (
             <Button
@@ -736,9 +736,10 @@ export function RqAtencionPanel({
               className="h-8 gap-1.5 border-teal-300 text-teal-700 hover:bg-teal-50"
               onClick={() => {
                 setCierreFecha(hoyLimaISO())
+                setCierreTurno(turnoOperativa || 'T1')
                 setCierreAbierto(true)
               }}
-              title="Cambia la FECHA OPERATIVA con la que se registran todos los movimientos (flujo Big Magic)"
+              title="Cierra la jornada: escoge la FECHA y el TURNO con los que se registrarán todos los movimientos (flujo Big Magic)"
             >
               <CalendarCheck2 className="h-3.5 w-3.5" /> Cerrar almacén
             </Button>
@@ -770,8 +771,8 @@ export function RqAtencionPanel({
               <CalendarCheck2 className="h-4 w-4 text-teal-600" /> Cerrar almacén
             </DialogTitle>
             <DialogDescription>
-              A partir de ahora TODO movimiento nuevo (RQ y RAL) se registra con la
-              fecha que elijas y el turno en curso <b>{turnoCurso}</b>, aunque el RQ sea
+              Escoge la FECHA y el TURNO con los que inicia tu jornada: TODO
+              movimiento nuevo (RQ y RAL) se registrará con ambos, aunque el RQ sea
               de otro día. El reloj real sigue en paralelo como auditoría (hora real).
             </DialogDescription>
           </DialogHeader>
@@ -784,6 +785,25 @@ export function RqAtencionPanel({
               onChange={(e) => setCierreFecha(e.target.value)}
             />
           </label>
+          <div className="block space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Turno de la jornada</span>
+            <div className="flex gap-2">
+              {(['T1', 'T2'] as TurnoCurso[]).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setCierreTurno(t)}
+                  className={`flex-1 rounded-md border px-3 py-2 text-xs font-bold transition ${
+                    cierreTurno === t
+                      ? 'border-teal-500 bg-teal-500 text-white shadow-sm'
+                      : 'border-slate-300 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-600'
+                  }`}
+                >
+                  {t} <span className="font-medium opacity-80">· {t === 'T1' ? '07:45–19:45' : '19:45–07:44'}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={() => setCierreAbierto(false)} disabled={cerrando}>
               Cancelar
@@ -794,7 +814,7 @@ export function RqAtencionPanel({
               onClick={() => void ejecutarCerrarAlmacen()}
             >
               {cerrando ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarCheck2 className="h-4 w-4" />}
-              Cerrar con {cierreFecha || '…'}
+              Cerrar: {cierreFecha || '…'} · {cierreTurno}
             </Button>
           </DialogFooter>
         </DialogContent>

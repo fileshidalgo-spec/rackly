@@ -8,14 +8,21 @@
  * ledger rq_atencion_tomas con su fecha/hora Lima, cantidad con signo
  * (negativa = REVERSA), usuario, origen, ubicación y turno.
  *
- * 2026-12-07: columna «Revisado» — check INFORMATIVO de auditoría (el
- * supervisor marca que YA REVISÓ esa atención). No cambia cantidades ni
- * saldos; la escritura va por rq_toma_marcar_revisada (guard de roles).
- * El check se PONE y se QUITA (toggle libre, pedido del almacén)…
- * PERO 2026-12-07 (2ª pasada): cuando el ítem ya está confirmado en BIG
- * MAGIC el apartado se CONGELA (ni marcar ni desmarcar — la BD rechaza con
- * REVISADO_BLOQUEADO); una reversa total del ítem re-abre el apartado.
- * Quien no tiene permiso ve el estado (✓/—) pero sin poder marcarlo.
+ * 2026-12-07: check INFORMATIVO de auditoría por línea — 2026-12-16 el
+ * almacén aclaró su función real (confirmar que el movimiento quedó en el
+ * ERP) y se RENOMBRA a «Mov. Big Magic» (columna revisado_* intacta: el
+ * tablero y el bloqueo siguen igual). No cambia cantidades ni saldos; la
+ * escritura va por rq_toma_marcar_revisada (guard de roles). El check se
+ * PONE y se QUITA (toggle libre, pedido del almacén)… PERO cuando el ítem
+ * ya está confirmado en BIG MAGIC el apartado se CONGELA (ni marcar ni
+ * desmarcar — la BD rechaza con REVISADO_BLOQUEADO); una reversa total del
+ * ítem re-abre el apartado. Quien no tiene permiso ve el estado (✓/—).
+ *
+ * 2026-12-16: SEGUNDO check por línea, «Revisado» — la revisión del
+ * PROCEDIMIENTO que hace el turno SIGUIENTE. SOLO registra quién y cuándo
+ * (rev_turno_* vía rq_toma_marcar_revision): no interfiere con Big Magic
+ * (sin congelamiento), ni con cantidades, saldos, tablero ni estado.
+ * El indicador RQ (ChipRevisionTurno, verde/amarillo) se alimenta de él.
  *
  * Los datos los carga el padre (cache por ítem, refresco tras
  * atender/revertir); el toggle lo maneja el padre también (optimista +
@@ -37,21 +44,27 @@ export function RqDesgloseAtenciones({
   alMarcarRevisada,
   marcandoId = null,
   bloqueadoPorBigMagic = false,
+  alMarcarRevision,
+  marcandoRevId = null,
 }: {
   /** Filas del ledger del ítem (null = aún sin cargar). */
   tomas: TomaLedger[] | null
   cargando: boolean
   /** ¿El perfil puede MARCAR el check? (admin/almacenero/supervisores —
-   *  la BD lo revalida en la RPC). Sin permiso el estado es de solo lectura. */
+   *  la BD lo revalida en las RPC). Sin permiso el estado es de solo lectura. */
   puedeRevisar?: boolean
-  /** Toggle del check (el padre hace la llamada RPC + estado optimista). */
+  /** Toggle del check «Mov. Big Magic» (el padre hace la llamada RPC + estado optimista). */
   alMarcarRevisada?: (toma: TomaLedger, nuevo: boolean) => void
   /** Id de la toma en tránsito (spinner en su botón). */
   marcandoId?: string | null
-  /** 2026-12-07 (2ª pasada): el ítem ya está confirmado en BIG MAGIC →
-   *  el apartado «Revisado» queda CONGELADO (ni marcar ni desmarcar;
-   *  la RPC lo revalida con REVISADO_BLOQUEADO). */
+  /** El ítem ya está confirmado en BIG MAGIC → el check «Mov. Big Magic»
+   *  queda CONGELADO (ni marcar ni desmarcar; la RPC lo revalida con
+   *  REVISADO_BLOQUEADO). */
   bloqueadoPorBigMagic?: boolean
+  /** 2026-12-16: toggle del check «Revisado» (revisión de turno). */
+  alMarcarRevision?: (toma: TomaLedger, nuevo: boolean) => void
+  /** Id de la toma con su revisión de turno en tránsito (spinner). */
+  marcandoRevId?: string | null
 }) {
   if (cargando) {
     return (
@@ -65,7 +78,7 @@ export function RqDesgloseAtenciones({
   }
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] text-[11px]">
+      <table className="w-full min-w-[760px] text-[11px]">
         <thead>
           <tr className="text-left text-slate-400">
             <th className="py-1 pr-2 font-semibold">Fecha</th>
@@ -76,6 +89,7 @@ export function RqDesgloseAtenciones({
             <th className="py-1 pr-2 font-semibold">Ubicación</th>
             <th className="py-1 pr-2 font-semibold">Turno</th>
             <th className="py-1 pr-2 font-semibold">Vencimiento</th>
+            <th className="py-1 pr-2 font-semibold">Mov. Big Magic</th>
             <th className="py-1 font-semibold">Revisado</th>
           </tr>
         </thead>
@@ -90,15 +104,25 @@ export function RqDesgloseAtenciones({
               : { fecha: '', hora: '' }
             const titleRev = bloqueadoPorBigMagic
               ? t.revisado
-                ? `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} — BLOQUEADO: el artículo ya está confirmado en Big Magic (el check no se puede cambiar; una reversa total re-abre el apartado)`
-                : 'BLOQUEADO: el artículo ya está confirmado en Big Magic — el check «Revisado» no se puede marcar ni desmarcar'
+                ? `Mov. Big Magic registrado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} — BLOQUEADO: el artículo ya está confirmado en Big Magic (el check no se puede cambiar; una reversa total re-abre el apartado)`
+                : 'BLOQUEADO: el artículo ya está confirmado en Big Magic — el check «Mov. Big Magic» no se puede cambiar'
               : t.revisado
                 ? puedeRevisar && alMarcarRevisada
-                  ? `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} — clic para QUITAR la marca (solo informativo)`
-                  : `Revisado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} (solo informativo)`
+                  ? `Mov. Big Magic registrado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} — clic para QUITAR la marca (solo informativo)`
+                  : `Mov. Big Magic registrado por ${t.revisadoPor || '—'}${fRev ? ` · ${fRev} ${hRev}` : ''} (solo informativo)`
                 : puedeRevisar
-                  ? 'Marcar como revisado (solo informativo — no cambia cantidades)'
-                  : 'Pendiente de revisión (solo almacenero/supervisores/admin pueden marcarlo)'
+                  ? 'Marcar: el movimiento YA QUEDÓ registrado en Big Magic (solo informativo — no cambia cantidades)'
+                  : 'Movimiento sin marca Big Magic (solo almacenero/supervisores/admin pueden marcarlo)'
+            const { fecha: fTurno, hora: hTurno } = t.revTurnoAt
+              ? fechaHoraLima(t.revTurnoAt)
+              : { fecha: '', hora: '' }
+            const titleTurno = t.revTurnoAt
+              ? puedeRevisar && alMarcarRevision
+                ? `Revisado por ${t.revTurnoPor || '—'}${fTurno ? ` · ${fTurno} ${hTurno}` : ''} — clic para QUITAR la revisión (solo registra quién; no interfiere con nada)`
+                : `Revisado por ${t.revTurnoPor || '—'}${fTurno ? ` · ${fTurno} ${hTurno}` : ''} (revisión del turno siguiente)`
+              : puedeRevisar
+                ? 'Revisión del turno SIGUIENTE: marca que revisaste este movimiento (solo registra quién y cuándo — no cambia cantidades ni Big Magic)'
+                : 'Pendiente de revisión de turno (solo almacenero/supervisores/admin pueden marcarlo)'
             return (
               <tr key={t.id} className="border-t border-slate-100 text-slate-600">
                 <td className="py-1 pr-2 whitespace-nowrap">{fecha}</td>
@@ -155,7 +179,7 @@ export function RqDesgloseAtenciones({
                       <button
                         type="button"
                         disabled={marcando}
-                        aria-label="Quitar la marca de revisado"
+                        aria-label="Quitar la marca Mov. Big Magic"
                         className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1 py-0 text-[9px] font-semibold text-emerald-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
                         onClick={() => alMarcarRevisada(t, false)}
                       >
@@ -176,7 +200,7 @@ export function RqDesgloseAtenciones({
                     <button
                       type="button"
                       disabled={marcando}
-                      aria-label="Marcar como revisado"
+                      aria-label="Marcar Mov. Big Magic"
                       className="inline-flex h-[18px] w-[18px] items-center justify-center rounded border border-slate-300 bg-white text-transparent hover:border-emerald-400 hover:bg-emerald-50 disabled:opacity-50"
                       onClick={() => alMarcarRevisada(t, true)}
                     >
@@ -187,8 +211,53 @@ export function RqDesgloseAtenciones({
                       )}
                     </button>
                   ) : bloqueadoPorBigMagic ? (
-                    // 2ª pasada: congelado por Big Magic — candado en vez del botón.
+                    // Congelado por Big Magic — candado en vez del botón.
                     <Lock className="h-3 w-3 text-slate-400" />
+                  ) : (
+                    <span className="text-slate-300">—</span>
+                  )}
+                </td>
+                {/* 2026-12-16: check «Revisado» — revisión del PROCEDIMIENTO
+                    por el turno siguiente (rq_toma_marcar_revision). SOLO
+                    registra quién y cuándo (rev_turno_*): sin guard Big
+                    Magic, sin tocar cantidades/saldos/estado/tablero. */}
+                <td className="py-1" title={titleTurno}>
+                  {t.revTurnoAt ? (
+                    puedeRevisar && alMarcarRevision ? (
+                      <button
+                        type="button"
+                        disabled={marcandoRevId === t.id}
+                        aria-label="Quitar la revisión de turno"
+                        className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1 py-0 text-[9px] font-semibold text-sky-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                        onClick={() => alMarcarRevision(t, false)}
+                      >
+                        {marcandoRevId === t.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <>
+                            <Check className="h-3 w-3" /> {t.revTurnoPor || 'SÍ'}
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1 py-0 text-[9px] font-semibold text-sky-700">
+                        <Check className="h-3 w-3" /> {t.revTurnoPor || 'SÍ'}
+                      </span>
+                    )
+                  ) : puedeRevisar && alMarcarRevision ? (
+                    <button
+                      type="button"
+                      disabled={marcandoRevId === t.id}
+                      aria-label="Marcar revisión de turno"
+                      className="inline-flex h-[18px] w-[18px] items-center justify-center rounded border border-slate-300 bg-white text-transparent hover:border-sky-400 hover:bg-sky-50 disabled:opacity-50"
+                      onClick={() => alMarcarRevision(t, true)}
+                    >
+                      {marcandoRevId === t.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-slate-400" />
+                      ) : (
+                        <Check className="h-3 w-3" />
+                      )}
+                    </button>
                   ) : (
                     <span className="text-slate-300">—</span>
                   )}

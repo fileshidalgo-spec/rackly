@@ -791,6 +791,35 @@ export function estadoBigMagicRq(
   return r.bigMagicAtendido ? 'total' : 'nada'
 }
 
+/** Estado de la REVISIÓN DE TURNO derivado del ledger (2026-12-16):
+ *  'sin_tomas' → sin atenciones (no se muestra nada) · 'total' → VERDE
+ *  (todas las líneas revisadas por el turno siguiente) · cualquier caso
+ *  restante → AMARILLO ('parcial' o 'pendiente'). ÚNICA fuente del color:
+ *  lista (FilaRqTabla), detalle y encabezado comparten esta función.
+ *  PURO (testeable sin red). */
+export function estadoRevisionTurno(r: { total: number; rev: number }): 'sin_tomas' | 'pendiente' | 'parcial' | 'total' {
+  if (r.total <= 0) return 'sin_tomas'
+  if (r.rev >= r.total) return 'total'
+  if (r.rev > 0) return 'parcial'
+  return 'pendiente'
+}
+
+/** Agregación PURA de revisiones de turno por RQ (testeable sin red):
+ *  filas mínimas {rq_id, rev_turno_at} → {rqId: {total, rev}}. */
+export function agregarRevisionPorRq(
+  filas: { rq_id: string; rev_turno_at: string | null }[]
+): Record<string, { total: number; rev: number }> {
+  const acc: Record<string, { total: number; rev: number }> = {}
+  for (const f of filas) {
+    const id = String(f.rq_id ?? '')
+    if (!id) continue
+    const e = acc[id] ?? (acc[id] = { total: 0, rev: 0 })
+    e.total += 1
+    if (f.rev_turno_at) e.rev += 1
+  }
+  return acc
+}
+
 /** Marca/desmarca UN ARTÍCULO como con transacción hecha en Big Magic
  *  (turno 4 — paridad con marcarRqBigMagic). La RPC revalida el rol. */
 export async function marcarRqItemBigMagic(itemId: string, atendido: boolean, usuarioNombre: string): Promise<void> {
@@ -878,6 +907,13 @@ export type TomaLedger = {
   revisadoPor: string
   /** ISO de la BD ('' = sin revisar). */
   revisadoEn: string
+  /** 2026-12-16: revisión de TURNO del procedimiento (2º check del desglose).
+   *  El check que hoy se muestra como «Mov. Big Magic» es el de arriba
+   *  (revisado_*); este lo pone el turno SIGUIENTE cuando revisa los
+   *  movimientos — SOLO registra quién y cuándo, no interfiere con nada
+   *  (sin guard Big Magic, sin tocar cantidades/saldos/estado). */
+  revTurnoAt: string
+  revTurnoPor: string
   /** v11 (2026-12-08): la decisión de vencimiento de ESTA atención — cada
    *  línea conserva la suya (atender en 2 tramos con fechas distintas ya NO
    *  sobrescribe la primera). null/false = históricos sin decisión propia →
@@ -938,6 +974,8 @@ export async function listarTomasDeItem(itemId: string): Promise<TomaLedger[]> {
     revisado: r.revisado === true,
     revisadoPor: str(r.revisado_por),
     revisadoEn: str(r.revisado_en),
+    revTurnoAt: str(r.rev_turno_at),
+    revTurnoPor: str(r.rev_turno_por),
     fechaVencimiento:
       r.fecha_vencimiento === null || r.fecha_vencimiento === undefined
         ? null
@@ -961,6 +999,45 @@ export async function marcarTomaRevisada(
     p_revisado_por: revisadoPor,
   })
   if (error) throw error
+}
+
+/** Marca/desmarca la REVISIÓN DE TURNO (2026-12-16) de una toma: el turno
+ *  siguiente confirma que revisó el procedimiento del movimiento. SOLO
+ *  auditoría — la RPC rq_toma_marcar_revision solo toca rev_turno_* y NO se
+ *  congela con Big Magic (independiente por diseño del pedido del almacén). */
+export async function marcarRevisionTurno(
+  tomaId: string,
+  revisado: boolean,
+  revisadoPor: string
+): Promise<void> {
+  const { error } = await dataClient.rpc('rq_toma_marcar_revision', {
+    p_toma_id: tomaId,
+    p_revisado: revisado,
+    p_revisado_por: revisadoPor,
+  })
+  if (error) throw error
+}
+
+/** Conteo de revisiones de turno para VARIAS RQs en UNA consulta (etiqueta
+ *  del indicador verde/amarillo al costado de Big Magic en la lista).
+ *  Devuelve {rqId: {total, rev}}; los RQs sin tomas no aparecen (total 0). */
+export async function contarRevisionTurnoPorRqs(
+  rqIds: string[]
+): Promise<Record<string, { total: number; rev: number }>> {
+  const ids = [...new Set(rqIds.filter((x) => x.trim()))]
+  if (ids.length === 0) return {}
+  const { data, error } = await dataClient
+    .from('rq_atencion_tomas')
+    .select('rq_id, rev_turno_at')
+    .in('rq_id', ids)
+    .limit(5000)
+  if (error) throw error
+  return agregarRevisionPorRq(
+    ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      rq_id: String(r.rq_id ?? ''),
+      rev_turno_at: (r.rev_turno_at as string | null) ?? null,
+    }))
+  )
 }
 
 /**

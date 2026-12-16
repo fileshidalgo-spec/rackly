@@ -39,6 +39,7 @@ import {
   listarValoresLineaRq,
   marcarRqBigMagic,
   estadoBigMagicRq,
+  contarRevisionTurnoPorRqs,
   eliminarRq,
   obtenerRqCompleta,
   type RqAtencion,
@@ -69,6 +70,7 @@ import { RalDetalle } from '@/components/rackly/atencion/RalDetalle'
 import { RalEditarDialog } from '@/components/rackly/atencion/RalEditarDialog'
 import { RqDashboard } from '@/components/rackly/atencion/RqDashboard'
 import { RqDetalle } from '@/components/rackly/atencion/RqDetalle'
+import { ChipRevisionTurno, type ResumenRevision } from '@/components/rackly/atencion/ChipRevisionTurno'
 import { RqEditarDialog } from '@/components/rackly/atencion/RqEditarDialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -287,6 +289,28 @@ export function RqAtencionPanel({
   // Turno 4: las marcas Big Magic POR ARTÍCULO solo tocan rq_atencion_items
   // → canal propio para que el indicador amarillo/verde sea en vivo.
   useRegistrosRealtime('rq_atencion_items', recargarLista)
+
+  // 2026-12-16: REVISIÓN DE TURNO — conteos por RQ de las tomas visibles
+  // (chip verde/amarillo al costado de Big Magic en la lista). UNA consulta
+  // para toda la página; el realtime del ledger la refresca en vivo.
+  const [revisiones, setRevisiones] = useState<Record<string, { total: number; rev: number }>>({})
+  const [revTick, setRevTick] = useState(0)
+  useEffect(() => {
+    const ids = filas.map((f) => f.id).filter(Boolean)
+    if (ids.length === 0) return
+    let vivo = true
+    void contarRevisionTurnoPorRqs(ids)
+      .then((mapa) => {
+        if (vivo) setRevisiones(mapa)
+      })
+      .catch(() => {
+        /* informativo: los chips se quedan como estaban */
+      })
+    return () => {
+      vivo = false
+    }
+  }, [filas, revTick])
+  useRegistrosRealtime('rq_atencion_tomas', () => setRevTick((t) => t + 1))
 
   /** Carga los RAL (lista unificada): se cargan completos, filtro/orden en
    *  cliente (atencion-unificada.ts). Volumen pequeño por jornada. */
@@ -764,6 +788,7 @@ export function RqAtencionPanel({
                   puedeBigMagic={puedeBigMagic}
                   bigMagicCargando={bigMagicIdCargando === f.rq.id}
                   onMarcarBigMagic={() => void toggleBigMagic(f.rq)}
+                  revision={revisiones[f.rq.id]}
                 />
               ) : (
                 <FilaRalTabla
@@ -1048,6 +1073,7 @@ function FilaRqTabla({
   onAtender,
   onEditar,
   onEliminar,
+  revision,
 }: {
   r: RqAtencion
   /** Big Magic (2026-12-01): marca «ya atendida en Big Magic» — roles
@@ -1055,6 +1081,9 @@ function FilaRqTabla({
   puedeBigMagic: boolean
   bigMagicCargando: boolean
   onMarcarBigMagic: () => void
+  /** 2026-12-16: revisión de TURNO de la RQ {total, rev} para el chip
+   *  verde/amarillo al costado de Big Magic (informativo, no clickeable). */
+  revision?: ResumenRevision
   puedeEliminar: boolean
   /** FIX auditoría 2026-11-12: la RPC rq_editar_rq exige rol de supervisión
    *  (puedeEditarSolicitudes) — el botón «Editar» usaba puedeEliminar y un
@@ -1164,6 +1193,11 @@ function FilaRqTabla({
               </Button>
             )
           })()}
+          {/* 2026-12-16: revisión de TURNO al costado de Big Magic — VERDE
+              cuando todas las atenciones de la RQ están revisadas por el
+              turno siguiente, AMARILLO mientras falte alguna (informativo:
+              el check se marca en el desglose del detalle). */}
+          <ChipRevisionTurno resumen={revision} />
           {/* FIX auditoría 2026-11-12: la edición de RQ exige puedeEditarSolicitudes
               (RPC rq_editar_rq) — antes se mostraba con puedeEliminar y fallaba
               con NO_AUTORIZADO. Igual que las filas RAL. */}

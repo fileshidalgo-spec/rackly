@@ -39,8 +39,10 @@ import {
   marcarRqItemBigMagic,
   estadoBigMagicRq,
   contarTomasPorItem,
+  contarRevisionTurnoPorRqs,
   listarTomasDeItem,
   marcarTomaRevisada,
+  marcarRevisionTurno,
   type RqAtencion,
   type RqItem,
   type TomaLedger,
@@ -53,6 +55,7 @@ import { guardarContextoSalidaRq } from '@/lib/rackly/rq-contexto-salida'
 import { RqUbicacionesDialog } from '@/components/rackly/atencion/RqUbicacionesDialog'
 import { RqRevisarDialog } from '@/components/rackly/atencion/RqRevisarDialog'
 import { RqDesgloseAtenciones } from '@/components/rackly/atencion/RqDesgloseAtenciones'
+import { ChipRevisionTurno } from '@/components/rackly/atencion/ChipRevisionTurno'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -298,6 +301,9 @@ export function RqDetalle({
   const [tomasPorItem, setTomasPorItem] = useState<Record<string, TomaLedger[]>>({})
   const [tomasCargando, setTomasCargando] = useState(false)
   const [conteoTomas, setConteoTomas] = useState<Record<string, number>>({})
+  /** 2026-12-16: resumen de revisiones de turno de la RQ ({total, rev}) para
+   *  el chip verde/amarillo al costado de Big Magic en la cabecera. */
+  const [revResumen, setRevResumen] = useState<{ total: number; rev: number } | undefined>(undefined)
   /** Ref del ítem con el desglosable abierto (lo lee cargar() sin depender del state). */
   const desgloseRef = useRef<string | null>(null)
   useEffect(() => {
@@ -318,8 +324,13 @@ export function RqDetalle({
           const tomas = await listarTomasDeItem(itemId)
           setTomasPorItem((prev) => ({ ...prev, [itemId]: tomas }))
         }
+        // 2026-12-16: el chip de revisión de turno vive en el mismo ciclo
+        // (cabecera siempre al día con el ledger, también tras realtimes).
+        const mapa = await contarRevisionTurnoPorRqs([rqId])
+        setRevResumen(mapa[rqId])
       } catch {
         // El desglosable es informativo: un fallo de red no debe bloquear la pantalla.
+        setRevResumen((prev) => prev)
       }
     },
     [rqId]
@@ -383,6 +394,43 @@ export function RqDetalle({
         void refrescarDesglose(itemId)
       } finally {
         setTomaRevisandoId(null)
+      }
+    },
+    [desgloseItem, perfil, refrescarDesglose]
+  )
+
+  /** Check «Revisado» (2026-12-16): revisión del PROCEDIMIENTO por el turno
+   *  siguiente. Optimista + reconciliación, igual que el check Big Magic,
+   *  pero SIN congelamiento — la RPC rq_toma_marcar_revision solo toca los
+   *  campos rev_turno_* (quién y cuándo) y no interfiere con nada más. */
+  const [tomaRevId, setTomaRevId] = useState<string | null>(null)
+  const alMarcarRevision = useCallback(
+    async (toma: TomaLedger, nuevo: boolean) => {
+      if (!desgloseItem) return
+      const itemId = desgloseItem
+      setTomaRevId(toma.id)
+      setTomasPorItem((prev) => ({
+        ...prev,
+        [itemId]: (prev[itemId] ?? []).map((t) =>
+          t.id === toma.id
+            ? {
+                ...t,
+                revTurnoAt: nuevo ? new Date().toISOString() : '',
+                revTurnoPor: nuevo ? perfil?.nombre || perfil?.correo || '' : '',
+              }
+            : t
+        ),
+      }))
+      try {
+        await marcarRevisionTurno(toma.id, nuevo, perfil?.nombre || perfil?.correo || '')
+      } catch (err: unknown) {
+        const message = mensajeError(err)
+        toast.error(nuevo ? 'No se pudo marcar la revisión de turno' : 'No se pudo quitar la revisión', {
+          description: message,
+        })
+        void refrescarDesglose(itemId)
+      } finally {
+        setTomaRevId(null)
       }
     },
     [desgloseItem, perfil, refrescarDesglose]
@@ -689,6 +737,10 @@ export function RqDetalle({
                 {modoBigMagic === 'total' ? ' ✓' : modoBigMagic === 'parcial' ? ` ${okItemsBigMagic}/${items.length}` : ''}
               </Button>
             )}
+            {/* 2026-12-16: revisión de TURNO al costado de Big Magic — VERDE
+                cuando todas las atenciones están revisadas, AMARILLO mientras
+                falte alguna (informativo; el check se marca en el desglose). */}
+            <ChipRevisionTurno resumen={revResumen} compacto />
             <Badge variant="outline" className={`${ESTADO_RQ_CLASE[rq.estado] ?? ''}`}>
               {rq.estado}
             </Badge>
@@ -1016,6 +1068,8 @@ export function RqDetalle({
                         alMarcarRevisada={alMarcarRevisada}
                         marcandoId={tomaRevisandoId}
                         bloqueadoPorBigMagic={it.bigMagicAtendido}
+                        alMarcarRevision={alMarcarRevision}
+                        marcandoRevId={tomaRevId}
                       />
                     </td>
                   </tr>
@@ -1267,6 +1321,8 @@ export function RqDetalle({
                     alMarcarRevisada={alMarcarRevisada}
                     marcandoId={tomaRevisandoId}
                     bloqueadoPorBigMagic={it.bigMagicAtendido}
+                    alMarcarRevision={alMarcarRevision}
+                    marcandoRevId={tomaRevId}
                   />
                 </div>
               )}

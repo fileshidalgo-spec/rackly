@@ -67,7 +67,7 @@ check('ReporteToma: revisado/revisadoPor/revisadoEn + mapper', reporte.includes(
 check('columnas Revisado/Revisó/Fecha revisión', excel.includes("'Revisado': t.revisado ? 'SÍ' : '—'") && excel.includes("'Revisó': t.revisado ? t.revisadoPor : ''") && excel.includes("'Fecha revisión'"))
 
 console.log('═══ 5. Toggle completo (2026-12-07: el check se pone y se quita) ═══')
-check('badge marcado es clickeable para DESMARCAR (pedido del almacén)', desglose.includes('alMarcarRevisada(t, false)') && desglose.includes('Quitar la marca de revisado'))
+check('badge marcado es clickeable para DESMARCAR (2026-12-16: renombrado a Mov. Big Magic)', desglose.includes('alMarcarRevisada(t, false)') && desglose.includes('Quitar la marca Mov. Big Magic'))
 check('title del marcado ofrece quitar la marca', desglose.includes('clic para QUITAR la marca'))
 check('sin permiso sigue viendo solo el badge estático (✓ nombre)', desglose.includes("t.revisadoPor || 'SÍ'"))
 check('el padre ya maneja el desmarque (RPC false + reconciliación en error)', detalle.includes('No se pudo quitar la marca') && detalle.includes('marcarTomaRevisada(toma.id, nuevo'))

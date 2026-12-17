@@ -321,7 +321,11 @@ export function tablaTablero(
   filas2d.push([`FECHA: ${fecha} `])
   filas2d.push([`TURNO: ${turnos.join(' · ')}`])
   filas2d.push([])
-  filas2d.push(['LINEA', 'PRODUCTO', 'OP', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD'])
+  // 2026-12-17: columna RQ al final — cada cifra se traza a su RQ (la OP
+  // puede recibir material de varias RQs; p. ej. STRETCH 57347 del turno
+  // T2 del 16/12: 153 de la RQ 0000201607 en Línea 1 y 306 de la 0000008259
+  // en Línea 4). RAL: sin RQ → celda vacía (su trazo es el Nº documento/OP).
+  filas2d.push(['LINEA', 'PRODUCTO', 'OP', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD', 'RQ'])
 
   // Grupos estilo tabla dinámica: la LÍNEA solo en la primera fila de su
   // grupo y el PRODUCTO solo cuando cambia dentro de la línea (las celdas
@@ -339,6 +343,9 @@ export function tablaTablero(
       f.sku,
       f.descripcion,
       Math.round(f.cantidad * 1000) / 1000,
+      // Orden determinista aunque el llamador pase el array sin ordenar
+      // (el builder ya lo entrega ordenado — render defensivo).
+      [...(f.rqNumeros ?? [])].sort().join(', '),
     ])
     lineaAnterior = f.linea
     productoAnterior = f.producto
@@ -357,7 +364,7 @@ export type RangoCombinado = {
 }
 
 export function mergesDeTablero(filas: FilaTablero[]): RangoCombinado[] {
-  const merges: RangoCombinado[] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }]
+  const merges: RangoCombinado[] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }]
   const inicioDatos = 6 // fila 7 del Excel (encabezado en la 6)
   let i = 0
   while (i < filas.length) {
@@ -564,7 +571,7 @@ function aplicarEstilosTablero(
 ): void {
   const rango = XLSX.utils.decode_range((ws['!ref'] as string) || 'A1')
   for (let R = rango.s.r; R <= rango.e.r; R++) {
-    for (let C = rango.s.c; C <= 5; C++) {
+    for (let C = rango.s.c; C <= 6; C++) {
       const addr = XLSX.utils.encode_cell({ r: R, c: C })
       if (!(addr in ws)) continue
       const celda = ws[addr] as Celda
@@ -576,6 +583,12 @@ function aplicarEstilosTablero(
           alignment: { horizontal: 'right', vertical: 'center' },
         }
         celda.z = '#,##0'
+      } else if (C === 6 && R >= 6) {
+        // Columna RQ: texto pequeño, una o varias RQs separadas por coma.
+        celda.s = {
+          font: { sz: 9 },
+          alignment: { horizontal: 'left', vertical: 'center' },
+        }
       }
     }
   }
@@ -586,6 +599,7 @@ function aplicarEstilosTablero(
     { wch: 11.29 },
     { wch: 62.57 },
     { wch: 16.86 },
+    { wch: 22 },
   ]
   ws['!margins'] = { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }
 }

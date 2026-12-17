@@ -79,6 +79,12 @@ export type FilaTablero = {
   cantidad: number
   /** Nº de tomas (salidas + reversas) que forman la fila. */
   numTomas: number
+  /** 2026-12-17 (consulta del almacén — RQ 0000008259): Nºs de RQ que
+   *  contribuyeron a la fila, ordenados y sin duplicados. Una OP puede
+   *  recibir material de varias RQs (la diaria + una extra) y el mismo
+   *  código en líneas distintas lleva cantidades distintas: con la columna
+   *  RQ cada cifra del Tablero se traza a su RQ sin abrir la hoja 2. */
+  rqNumeros: string[]
 }
 
 export type FiltroTablero = {
@@ -223,7 +229,7 @@ export function construirTablero(
 
   const acc = new Map<
     string,
-    { linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number }
+    { linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number; rqs: Set<string> }
   >()
   // Hoja 2 «Por RQ»: MISMA pasada, segunda acumulación por RQ×código
   // (una sola iteración de tomas alimenta ambos niveles — sin re-leer).
@@ -278,12 +284,13 @@ export function construirTablero(
     const k = `${linea}\u0001${producto}\u0001${op}\u0001${sku}`
     let a = acc.get(k)
     if (!a) {
-      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0 }
+      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0, rqs: new Set() }
       acc.set(k, a)
     }
     a.cant += t.cantidad
     a.n += 1
     if (desc && !a.desc) a.desc = desc
+    a.rqs.add(rqNumero)
 
     // «si en otro RQ hay otro 118 se pasa también a la suma»: en la hoja 1
     // se SUMAN; aquí cada RQ deja su propia fila para trazar la suma.
@@ -319,7 +326,7 @@ export function construirTablero(
     const k = `${linea}\u0001${producto}\u0001${op}\u0001${sku}`
     let a = acc.get(k)
     if (!a) {
-      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0 }
+      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0, rqs: new Set() }
       acc.set(k, a)
     }
     a.cant += s.cantidad
@@ -348,6 +355,7 @@ export function construirTablero(
       descripcion: a.desc,
       cantidad: Math.round(a.cant * 1000) / 1000,
       numTomas: a.n,
+      rqNumeros: Array.from(a.rqs).sort(),
     }))
     .sort(
       (x, y) =>

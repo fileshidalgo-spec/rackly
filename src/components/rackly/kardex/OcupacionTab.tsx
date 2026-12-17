@@ -44,7 +44,6 @@ import { supabase, dataClient } from '@/lib/supabase/client'
 import { calcularTurno } from '@/lib/rackly/turno'
 import { useAuth } from '@/hooks/useAuth'
 import { requiereProveedor, proveedoresDe, extractError, isInsufficientStockError, isExpired, isExpiringSoon, impactoStock } from '@/lib/utils'
-import { PROVEEDORES_FILM } from '@/lib/rackly/constants'
 import { CatalogoSearchInput } from './CatalogoSearchInput'
 import {
   Select,
@@ -1904,7 +1903,12 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
                   {ingSinLote && <p className="text-[10px] text-cyan-400/80 italic">El artículo se registrará SIN código de lote</p>}
                 </div>
 
-                {/* Proveedor — solo si es LÁMINA o STRETCH (excepto ETIQUETA LAMINA) */}
+                {/* Proveedor — regla única proveedoresDe(): ETIQUETA* →
+                    Resistplast/Fibraprint/Otros; láminas/stretch → film.
+                    2026-12-17 (consulta del almacén): el selector ofrecía la
+                    lista de FILM también para etiquetas — el usuario no podía
+                    rackear etiquetas sin rótulo porque ningún proveedor de la
+                    lista correspondía al artículo. */}
                 {showProveedor && (
                   <div className="space-y-1">
                     <Label className="text-[10px] text-purple-400 font-semibold">Proveedor *</Label>
@@ -1913,7 +1917,7 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
                         <SelectValue placeholder="Seleccionar proveedor..." />
                       </SelectTrigger>
                       <SelectContent className="bg-slate-800 border-slate-600/40">
-                        {PROVEEDORES_FILM.map((p) => (
+                        {proveedoresDe(ingDescripcion).map((p) => (
                           <SelectItem key={p} value={p} className="text-slate-300 focus:bg-slate-700">{p}</SelectItem>
                         ))}
                       </SelectContent>

@@ -55,8 +55,7 @@ import {
 import { expandirEnFilas, faltanProveedor } from '@/lib/rackly/recepcion-filas'
 import { useLoteUuidSync } from '@/lib/rackly/recepcion-idempotencia'
 import { puede } from '@/lib/rackly/permisos'
-import { PROVEEDORES_FILM } from '@/lib/rackly/constants'
-import { requiereProveedor } from '@/lib/utils'
+import { requiereProveedor, proveedoresDe } from '@/lib/utils'
 import {
   ImprimirRotulosDialog,
   filasARotulos,
@@ -1047,10 +1046,12 @@ export function DevolucionFotoForm({
                             onValueChange={(v) => setItem(idx, { proveedor: v })}
                           >
                             <SelectTrigger className="h-7 text-xs">
-                              <SelectValue placeholder="Proveedor del film" />
+                              <SelectValue placeholder="Proveedor" />
                             </SelectTrigger>
                             <SelectContent>
-                              {PROVEEDORES_FILM.map((p) => (
+                              {/* Regla única proveedoresDe(): etiquetas →
+                                  Resistplast/Fibraprint/Otros; film → film. */}
+                              {proveedoresDe(it.descripcion).map((p) => (
                                 <SelectItem key={p} value={p}>
                                   {p}
                                 </SelectItem>
@@ -1196,10 +1197,11 @@ export function DevolucionFotoForm({
                     onValueChange={(v) => setItem(idx, { proveedor: v })}
                   >
                     <SelectTrigger className="h-8 text-xs">
-                      <SelectValue placeholder="Proveedor del film (lámina/stretch)" />
+                      <SelectValue placeholder="Proveedor" />
                     </SelectTrigger>
                     <SelectContent>
-                      {PROVEEDORES_FILM.map((p) => (
+                      {/* Regla única proveedoresDe() — misma lista que guías. */}
+                      {proveedoresDe(it.descripcion).map((p) => (
                         <SelectItem key={p} value={p}>
                           {p}
                         </SelectItem>

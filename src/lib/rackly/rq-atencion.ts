@@ -1568,6 +1568,14 @@ export async function eliminarRq(id: string): Promise<void> {
 // ═══════════════════════════════════════════════════════════════════
 
 export async function subirFotoRq(archivo: Blob, usuarioId: string): Promise<string> {
+  // Validación previa (auditoría 2026-12-17): mismos límites que el bucket
+  // server-side (20 MB + imágenes) — fallar aquí es más rápido y claro.
+  if (archivo.type && !archivo.type.startsWith('image/')) {
+    throw new Error('La foto debe ser una imagen (JPG, PNG o WebP)')
+  }
+  if (archivo.size > 20 * 1024 * 1024) {
+    throw new Error('La foto supera el límite de 20 MB')
+  }
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim().replace(/\/+$/, '')
   const anon = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '').trim()
   const { supabase } = await import('@/lib/supabase/client')

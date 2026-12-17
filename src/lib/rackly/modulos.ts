@@ -539,6 +539,16 @@ export async function crearRecepciones(
  * storage.upload() de supabase-js devolvía 400 en este entorno.
  */
 export async function subirFotoGuia(archivo: Blob, usuarioId: string): Promise<string> {
+  // Validación previa (auditoría 2026-12-17): el bucket aplica los MISMOS
+  // límites server-side (20 MB + imágenes) — fallar aquí da un mensaje claro
+  // sin gastar la subida. reducirImagen ya comprime a JPEG; el check de tipo
+  // cubre el fallback que devuelve el archivo original sin canvas.
+  if (archivo.type && !archivo.type.startsWith('image/')) {
+    throw new Error('La foto debe ser una imagen (JPG, PNG o WebP)')
+  }
+  if (archivo.size > 20 * 1024 * 1024) {
+    throw new Error('La foto supera el límite de 20 MB')
+  }
   // FIX auditoría 2026-10-21 (P1): la service_role key ya no viaja al
   // navegador. La subida usa el JWT de la sesión (rol authenticated) — el
   // bucket recepcion-guias tiene políticas para autenticados (SELECT/INSERT/

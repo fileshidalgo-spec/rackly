@@ -51,6 +51,24 @@ export function aNumero(valor: string): number {
 }
 
 /**
+ * Normaliza una cantidad a 6 decimales: mata los residuos binarios de las
+ * restas y sumas en punto flotante ANTES de que lleguen a la BD.
+ *
+ * Causa raíz (auditoría 2026-12-16, RQ 0000201708): la UI pre-llena el
+ * pendiente con `cantidad − cantidadAtendida` en float → 746.002 − 721.1 =
+ * 24.901999999999934 → la columna numeric (sin escala) guardaba el residuo
+ * y la comparación exacta `cantidad_atendida >= cantidad` fallaba por 7e-14,
+ * dejando el ítem 'En proceso' para siempre. Escala 6 es segura: los datos
+ * reales del sistema usan ≤4 decimales y el ruido de double vive en el
+ * orden de 1e-13. La BD tiene el MISMO invariante por trigger
+ * (trg_norm_cantidades, migración 20261216) — este helper es la fuente.
+ */
+export function redondearCantidad(n: number): number {
+  if (!Number.isFinite(n)) return 0
+  return Math.round((n + Number.EPSILON) * 1e6) / 1e6
+}
+
+/**
  * Fecha de HOY en hora LOCAL (America/Lima) como YYYY-MM-DD.
  *
  * FIX auditoría 2026-10-22 (P3): los nombres de archivo exportados usaban

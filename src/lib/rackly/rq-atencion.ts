@@ -19,7 +19,7 @@
 import { dataClient } from '@/lib/supabase/client'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
 import { FECHA_INICIO_TRANSITO } from '@/lib/rackly/transito-core'
-import { terminoBusquedaSeguro } from '@/lib/rackly/formato'
+import { terminoBusquedaSeguro, redondearCantidad } from '@/lib/rackly/formato'
 import { construirOrBusquedaRq, MAX_IDS_MATERIALES } from '@/lib/rackly/busqueda-rq'
 import { exigirActualizadas, exigirBorradas, avisarBorradoFiltrado } from '@/lib/rackly/eliminacion-honesta'
 
@@ -150,15 +150,19 @@ export type RqCompleta = { rq: RqAtencion; items: RqItem[] }
 
 type UsuarioCtx = { id: string; nombre: string; correo: string }
 
-/** Estado DERIVADO de un material (no se guarda: 1 sola fuente de verdad). */
+/** Estado DERIVADO de un material (no se guarda: 1 sola fuente de verdad).
+ *  FIX 2026-12-16: compara con redondeo a 6 decimales — un residuo binario
+ *  de resta float (7e-14) ya no puede dejar un ítem completo 'En proceso'. */
 export function estadoDeItem(it: Pick<RqItem, 'cantidad' | 'cantidadAtendida'>): string {
-  if (it.cantidadAtendida >= it.cantidad && it.cantidad > 0) return 'Atendido'
-  if (it.cantidadAtendida > 0) return 'En proceso'
+  const cant = redondearCantidad(it.cantidad)
+  const atendida = redondearCantidad(it.cantidadAtendida)
+  if (atendida >= cant && cant > 0) return 'Atendido'
+  if (atendida > 0) return 'En proceso'
   return 'Pendiente'
 }
 
 export function pendienteDeItem(it: Pick<RqItem, 'cantidad' | 'cantidadAtendida'>): number {
-  return Math.max(it.cantidad - it.cantidadAtendida, 0)
+  return redondearCantidad(Math.max(it.cantidad - it.cantidadAtendida, 0))
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -252,7 +256,11 @@ async function recalcularEstadoRq(rqId: string): Promise<void> {
     .eq('rq_id', rqId)
   if (eItems) throw eItems
   const filas = (items ?? []) as Record<string, unknown>[]
-  const pendientes = filas.filter((f) => toNum(f.cantidad_atendida) < toNum(f.cantidad)).length
+  // FIX 2026-12-16: mismo redondeo que estadoDeItem — residuos binarios no
+  // deciden el estado del encabezado.
+  const pendientes = filas.filter(
+    (f) => redondearCantidad(toNum(f.cantidad_atendida)) < redondearCantidad(toNum(f.cantidad))
+  ).length
   const algunoAtendido = filas.some((f) => toNum(f.cantidad_atendida) > 0)
   // v2 (Task 26): regla CANÓNICA unificada con las RPCs (atender/revertir/
   // editar): Atendido = nada pendiente · En proceso = hay algo atendido ·
@@ -1026,17 +1034,31 @@ export async function contarRevisionTurnoPorRqs(
 ): Promise<Record<string, { total: number; rev: number }>> {
   const ids = [...new Set(rqIds.filter((x) => x.trim()))]
   if (ids.length === 0) return {}
-  const { data, error } = await dataClient
-    .from('rq_atencion_tomas')
-    .select('rq_id, rev_turno_at')
-    .in('rq_id', ids)
-    .limit(5000)
-  if (error) throw error
+  // FIX 2026-12-17 (RQ 0000201750 — «Revisión 5/7» con 5 artículos): tomas
+  // .item_id sin FK hacia rq_atencion_items — un material QUITADO por edición
+  // deja huérfanas sus tomas; no aparecen en el desglose y nadie puede
+  // marcarlas → el chip quedaba amarillo para siempre (aquí: el par
+  // error+reversa de un código retirado tras el alta). Mismo descarte que el
+  // tablero («toma huérfana no se informa», atencion-tablero.ts). Las
+  // reversas SÍ cuentan: son marcables desde el desglose.
+  const [tomas, items] = await Promise.all([
+    dataClient
+      .from('rq_atencion_tomas')
+      .select('rq_id, item_id, rev_turno_at')
+      .in('rq_id', ids)
+      .limit(5000),
+    dataClient.from('rq_atencion_items').select('id').in('rq_id', ids).limit(5000),
+  ])
+  if (tomas.error) throw tomas.error
+  if (items.error) throw items.error
+  const itemsVivos = new Set((items.data ?? []).map((i) => String(i.id)))
   return agregarRevisionPorRq(
-    ((data ?? []) as Record<string, unknown>[]).map((r) => ({
-      rq_id: String(r.rq_id ?? ''),
-      rev_turno_at: (r.rev_turno_at as string | null) ?? null,
-    }))
+    ((tomas.data ?? []) as Record<string, unknown>[])
+      .filter((t) => itemsVivos.has(String(t.item_id ?? '')))
+      .map((t) => ({
+        rq_id: String(t.rq_id ?? ''),
+        rev_turno_at: (t.rev_turno_at as string | null) ?? null,
+      }))
   )
 }
 
@@ -1193,7 +1215,7 @@ export function payloadRpcTomas(
   return tomas.map((t) => ({
     origen: t.origen ?? 'manual',
     ubicacion: t.ubicacion.trim(),
-    cantidad: t.cantidad,
+    cantidad: redondearCantidad(t.cantidad),
   }))
 }
 
@@ -1224,7 +1246,9 @@ export async function atenderItemRq(
   // fecha y se despachan normal (la RPC guarda la decisión tal cual).
   const args: Record<string, unknown> = {
     p_item_id: itemId,
-    p_cantidad: cantidad,
+    // FIX 2026-12-16: la cantidad suele venir de `pendiente = cantidad −
+    // atendida` en float; se normaliza ANTES de la RPC (residuo 7e-14 → 0).
+    p_cantidad: redondearCantidad(cantidad),
     p_usuario: usuarioNombre,
     p_toma: payloadRpcTomas(tomas),
     p_fecha_vencimiento: vencimiento ? vencimiento.fecha : null,
@@ -1249,7 +1273,7 @@ export async function atenderItemRq(
   // v2 sobreatención: SIN tope superior — la salida física puede exceder lo
   // requerido (p. ej. formato por paleta 123 mil vs requerido 120 mil).
   // El estado pasa a 'Atendido' al alcanzar o superar la cantidad pedida.
-  const nuevo = itemPrevio.cantidadAtendida + cantidad
+  const nuevo = redondearCantidad(itemPrevio.cantidadAtendida + redondearCantidad(cantidad))
   const { data: upd, error: eUpd } = await dataClient
     .from('rq_atencion_items')
     .update({
@@ -1277,7 +1301,7 @@ export async function revertirItemRq(
 ): Promise<RqItem> {
   const { data, error } = await dataClient.rpc('rq_revertir_item', {
     p_item_id: itemId,
-    p_cantidad: cantidad,
+    p_cantidad: redondearCantidad(cantidad),
     p_turno: turno ?? '',
   })
   if (!error && data) return mapItem(data as Record<string, unknown>)
@@ -1292,7 +1316,7 @@ export async function revertirItemRq(
   if (ePrevio) throw ePrevio
   if (!previo) throw new Error('Artículo no encontrado')
   const itemPrevio = mapItem(previo as Record<string, unknown>)
-  const nuevo = Math.max(itemPrevio.cantidadAtendida - cantidad, 0)
+  const nuevo = redondearCantidad(Math.max(itemPrevio.cantidadAtendida - redondearCantidad(cantidad), 0))
   const { data: upd, error: eUpd } = await dataClient
     .from('rq_atencion_items')
     .update({
@@ -1355,7 +1379,12 @@ export async function atenderLotePuente(args: {
   const { data, error } = await dataClient.rpc('rq_atender_lote', {
     p_item_id: args.itemId,
     p_batch_uuid: args.batchUuid,
-    p_tomas: args.tomas as unknown as Record<string, unknown>[],
+    // FIX 2026-12-16: cada toma del puente se normaliza a 6 decimales —
+    // la RPC valida la suma contra p_cantidad y el guard de excedente.
+    p_tomas: args.tomas.map((t) => ({
+      ...t,
+      cantidad: redondearCantidad(t.cantidad),
+    })) as unknown as Record<string, unknown>[],
     p_confirma_excedente: args.confirmaExcedente,
     p_turno: args.turno,
     p_usuario_id: args.usuario.id || null,

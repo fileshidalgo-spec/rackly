@@ -16,6 +16,7 @@
 
 import { dataClient } from '@/lib/supabase/client'
 import { nuevoUuid } from '@/lib/rackly/recepcion-idempotencia'
+import { redondearCantidad } from '@/lib/rackly/formato'
 import type { VencimientoAtencion } from './rq-atencion'
 import type { SalidaRalTablero } from './atencion-tablero'
 import { exigirActualizadas, exigirBorradas, avisarBorradoFiltrado } from '@/lib/rackly/eliminacion-honesta'
@@ -665,7 +666,9 @@ export async function atenderItemRal(
   // Convención sin_defaults: siempre se envían TODOS los parámetros.
   const { data, error } = await dataClient.rpc('ral_atender_item', {
     p_item_id: itemId,
-    p_cantidad: cantidad,
+    // FIX 2026-12-16: normaliza el pendiente calculado en float (misma causa
+    // raíz que la RQ 0000201708 — residuo binario en la resta del prefill).
+    p_cantidad: redondearCantidad(cantidad),
     p_usuario: usuarioNombre,
     p_fecha_vencimiento: vencimiento ? vencimiento.fecha : null,
     p_sin_vencimiento: vencimiento ? vencimiento.sin : false,
@@ -685,7 +688,7 @@ export async function atenderItemRal(
   if (!previo) throw new Error('Artículo no encontrado')
   const itemPrevio = filaARalItem(previo as FilaRal)
   if (cantidad <= 0) throw new Error('La cantidad a atender debe ser mayor que cero')
-  const nuevo = itemPrevio.cantidadAtendida + cantidad
+  const nuevo = redondearCantidad(itemPrevio.cantidadAtendida + redondearCantidad(cantidad))
   const { data: upd, error: eUpd } = await dataClient
     .from('ral_items')
     .update({
@@ -708,7 +711,7 @@ export async function atenderItemRal(
 export async function revertirItemRal(itemId: string, cantidad: number): Promise<RalItem> {
   const { data, error } = await dataClient.rpc('ral_revertir_item', {
     p_item_id: itemId,
-    p_cantidad: cantidad,
+    p_cantidad: redondearCantidad(cantidad),
   })
   if (!error && data) return filaARalItem(data as FilaRal)
 
@@ -722,7 +725,7 @@ export async function revertirItemRal(itemId: string, cantidad: number): Promise
   if (ePrevio) throw ePrevio
   if (!previo) throw new Error('Artículo no encontrado')
   const itemPrevio = filaARalItem(previo as FilaRal)
-  const nuevo = Math.max(itemPrevio.cantidadAtendida - cantidad, 0)
+  const nuevo = redondearCantidad(Math.max(itemPrevio.cantidadAtendida - redondearCantidad(cantidad), 0))
   const { data: upd, error: eUpd } = await dataClient
     .from('ral_items')
     .update({

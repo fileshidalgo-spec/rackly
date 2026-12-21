@@ -313,8 +313,8 @@ export function tablaTablero(
   fecha: string,
   turnos: string[],
   filas: FilaTablero[]
-): (string | number)[][] {
-  const filas2d: (string | number)[][] = []
+): (string | number | null)[][] {
+  const filas2d: (string | number | null)[][] = []
   filas2d.push(['TABLERO DE ATENCIONES POR LÍNEA Y MATERIALES AUXILIARES'])
   filas2d.push([])
   // Formato EXACTO del archivo modelo del usuario (2026-12-02): una sola
@@ -349,6 +349,13 @@ export function tablaTablero(
       // (el builder ya lo entrega ordenado — render defensivo).
       [...(f.rqNumeros ?? [])].sort().join(', '),
     ])
+    // MEJORA 2026-12-21 (pedido del almacén): bajo CADA SKU, QUIÉN atendió —
+    // nombres únicos de las tomas (RQ) o del ítem culminado (RAL), igual que
+    // la hoja Materiales del Excel de RQs trae su columna «Atendió». La fila
+    // SIEMPRE existe (paso fijo de 2 renglones) para que mergesDeTablero sea
+    // determinista; `?? []` aguanta fixtures viejos sin el campo.
+    const atendidos = (f.atendidos ?? []).join(', ') || '(sin registro)'
+    filas2d.push([null, null, null, null, `Atendió: ${atendidos}`, null, null])
     lineaAnterior = f.linea
     productoAnterior = f.producto
   }
@@ -368,19 +375,23 @@ export type RangoCombinado = {
 export function mergesDeTablero(filas: FilaTablero[]): RangoCombinado[] {
   const merges: RangoCombinado[] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }]
   const inicioDatos = 6 // fila 7 del Excel (encabezado en la 6)
+  // MEJORA 2026-12-21: cada SKU ocupa DOS renglones (el SKU + su fila
+  // «Atendió: …» debajo) — los grupos combinados de LÍNEA/PRODUCTO abarcan
+  // ambos renglones de cada fila del grupo.
+  const renglonDe = (i: number) => inicioDatos + 2 * i // primer renglón del SKU i
   let i = 0
   while (i < filas.length) {
     let j = i
     while (j < filas.length && filas[j].linea === filas[i].linea) j++
     if (j - i > 1) {
-      merges.push({ s: { r: inicioDatos + i, c: 0 }, e: { r: inicioDatos + j - 1, c: 0 } })
+      merges.push({ s: { r: renglonDe(i), c: 0 }, e: { r: renglonDe(j - 1) + 1, c: 0 } })
     }
     let k = i
     while (k < j) {
       let m = k
       while (m < j && filas[m].producto === filas[k].producto) m++
       if (m - k > 1) {
-        merges.push({ s: { r: inicioDatos + k, c: 1 }, e: { r: inicioDatos + m - 1, c: 1 } })
+        merges.push({ s: { r: renglonDe(k), c: 1 }, e: { r: renglonDe(m - 1) + 1, c: 1 } })
       }
       k = m
     }
@@ -579,7 +590,14 @@ function aplicarEstilosTablero(
       const celda = ws[addr] as Celda
       if (R === 0) celda.s = EST.titulo
       else if (R === 5) celda.s = EST.cabTabla
-      else if (C === 5 && R >= 6) {
+      else if (R >= 6 && (R - 6) % 2 === 1) {
+        // MEJORA 2026-12-21: renglón «Atendió: …» bajo cada SKU — cursiva
+        // pequeña gris para no competir visualmente con los datos.
+        celda.s = {
+          font: { sz: 8, italic: true, color: { rgb: '5A6B7F' } },
+          alignment: { horizontal: 'left', vertical: 'center' },
+        }
+      } else if (C === 5 && R >= 6) {
         celda.s = {
           font: { sz: 10 },
           alignment: { horizontal: 'right', vertical: 'center' },
@@ -627,7 +645,7 @@ export function tablaTableroPorRq(
   filas2d.push([`FECHA: ${fecha} `])
   filas2d.push([`TURNO: ${turnos.join(' · ')}`])
   filas2d.push([])
-  filas2d.push(['LINEA', 'PRODUCTO', 'OP', 'RQ', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD'])
+  filas2d.push(['LINEA', 'PRODUCTO', 'OP', 'RQ', 'CODIGO', 'DESCRIPCIÓN', 'CANTIDAD', 'ATENDIÓ'])
   // Filas PLANAS: todo el valor en cada fila (sin grupos combinados) —
   // cada línea es una RQ × un código y se puede filtrar/pivotar directo.
   for (const f of filas) {
@@ -639,14 +657,16 @@ export function tablaTableroPorRq(
       f.sku,
       f.descripcion,
       Math.round(f.cantidad * 1000) / 1000,
+      // MEJORA 2026-12-21: quién atendió ESTE código en ESTA RQ (RAL incluido).
+      (f.atendidos ?? []).join(', ') || '(sin registro)',
     ])
   }
   return filas2d
 }
 
-/** Rangos combinados de la hoja Por Rq: SOLO el título A1:G1 (filas planas). */
+/** Rangos combinados de la hoja Por Rq: SOLO el título A1:H1 (filas planas). */
 export function mergesTableroPorRq(): RangoCombinado[] {
-  return [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }]
+  return [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }]
 }
 
 /** Estilos de la hoja Por Rq: mismo patrón que la hoja Tablero (título,
@@ -657,7 +677,7 @@ function aplicarEstilosTableroPorRq(
 ): void {
   const rango = XLSX.utils.decode_range((ws['!ref'] as string) || 'A1')
   for (let R = rango.s.r; R <= rango.e.r; R++) {
-    for (let C = rango.s.c; C <= 6; C++) {
+    for (let C = rango.s.c; C <= 7; C++) {
       const addr = XLSX.utils.encode_cell({ r: R, c: C })
       if (!(addr in ws)) continue
       const celda = ws[addr] as Celda
@@ -669,6 +689,12 @@ function aplicarEstilosTableroPorRq(
           alignment: { horizontal: 'right', vertical: 'center' },
         }
         celda.z = '#,##0'
+      } else if (C === 7 && R >= 6) {
+        // MEJORA 2026-12-21: columna ATENDIÓ — texto pequeño legible.
+        celda.s = {
+          font: { sz: 9 },
+          alignment: { horizontal: 'left', vertical: 'center' },
+        }
       }
     }
   }
@@ -680,6 +706,7 @@ function aplicarEstilosTableroPorRq(
     { wch: 11.29 },
     { wch: 55 },
     { wch: 16.86 },
+    { wch: 24 },
   ]
   ws['!margins'] = { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }
 }

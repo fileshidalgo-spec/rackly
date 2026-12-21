@@ -85,6 +85,10 @@ export type FilaTablero = {
    *  código en líneas distintas lleva cantidades distintas: con la columna
    *  RQ cada cifra del Tablero se traza a su RQ sin abrir la hoja 2. */
   rqNumeros: string[]
+  /** MEJORA 2026-12-21 (pedido del almacén): QUIÉNES atendieron este
+   *  código — nombres únicos de las tomas (RQ) o del ítem culminado (RAL),
+   *  ordenados; el Excel imprime la fila «Atendió: …» bajo cada SKU. */
+  atendidos: string[]
 }
 
 export type FiltroTablero = {
@@ -124,6 +128,9 @@ export type FilaTableroPorRq = {
   /** Suma NETA (salidas − reversas) del código EN esa RQ. */
   cantidad: number
   numTomas: number
+  /** MEJORA 2026-12-21: quiénes atendieron ESTE código en ESTA RQ
+   *  (columna ATENDIÓ de la hoja 2). */
+  atendidos: string[]
 }
 
 /**
@@ -156,6 +163,9 @@ export type SalidaRalTablero = {
    *  la RQ) — la confirmación individual del artículo en el ERP también
    *  abre el gate aunque la cabecera siga sin confirmar. */
   movBigMagicOk: boolean
+  /** MEJORA 2026-12-21 (pedido del almacén): QUIÉN atendió el ítem
+   *  (ral_items.usuario_atencion) — el Tablero lo muestra bajo cada SKU. */
+  atendidoPor: string
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -229,13 +239,13 @@ export function construirTablero(
 
   const acc = new Map<
     string,
-    { linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number; rqs: Set<string> }
+    { linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number; rqs: Set<string>; who: Set<string> }
   >()
   // Hoja 2 «Por RQ»: MISMA pasada, segunda acumulación por RQ×código
   // (una sola iteración de tomas alimenta ambos niveles — sin re-leer).
   const accRq = new Map<
     string,
-    { rqNumero: string; linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number }
+    { rqNumero: string; linea: string; producto: string; op: string; sku: string; desc: string; cant: number; n: number; who: Set<string> }
   >()
 
   // 2026-12-08: gate por ÍTEM de los parciales revisados — el ítem entra
@@ -284,25 +294,28 @@ export function construirTablero(
     const k = `${linea}\u0001${producto}\u0001${op}\u0001${sku}`
     let a = acc.get(k)
     if (!a) {
-      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0, rqs: new Set() }
+      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0, rqs: new Set(), who: new Set() }
       acc.set(k, a)
     }
     a.cant += t.cantidad
     a.n += 1
     if (desc && !a.desc) a.desc = desc
     a.rqs.add(rqNumero)
+    const nombreToma = t.usuarioNombre.trim()
+    if (nombreToma) a.who.add(nombreToma)
 
     // «si en otro RQ hay otro 118 se pasa también a la suma»: en la hoja 1
     // se SUMAN; aquí cada RQ deja su propia fila para trazar la suma.
     const kRq = `${rqNumero}\u0001${op}\u0001${sku}`
     let b = accRq.get(kRq)
     if (!b) {
-      b = { rqNumero, linea, producto, op, sku, desc: '', cant: 0, n: 0 }
+      b = { rqNumero, linea, producto, op, sku, desc: '', cant: 0, n: 0, who: new Set() }
       accRq.set(kRq, b)
     }
     b.cant += t.cantidad
     b.n += 1
     if (desc && !b.desc) b.desc = desc
+    if (nombreToma) b.who.add(nombreToma)
   }
 
   // 2026-12-08 (pedido del almacén): los RAL entran como «Materiales
@@ -326,24 +339,27 @@ export function construirTablero(
     const k = `${linea}\u0001${producto}\u0001${op}\u0001${sku}`
     let a = acc.get(k)
     if (!a) {
-      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0, rqs: new Set() }
+      a = { linea, producto, op, sku, desc: '', cant: 0, n: 0, rqs: new Set(), who: new Set() }
       acc.set(k, a)
     }
     a.cant += s.cantidad
     a.n += 1
     if (desc && !a.desc) a.desc = desc
+    const nombreRal = (s.atendidoPor ?? '').trim()
+    if (nombreRal) a.who.add(nombreRal)
 
     // Hoja 2 «Por RQ»: el Nº de documento del RAL hace de número de RQ
     // (misma trazabilidad: la fila del Tablero = la suma de sus RAL).
     const kRq = `${op}\u0001${op}\u0001${sku}`
     let b = accRq.get(kRq)
     if (!b) {
-      b = { rqNumero: op, linea, producto, op, sku, desc: '', cant: 0, n: 0 }
+      b = { rqNumero: op, linea, producto, op, sku, desc: '', cant: 0, n: 0, who: new Set() }
       accRq.set(kRq, b)
     }
     b.cant += s.cantidad
     b.n += 1
     if (desc && !b.desc) b.desc = desc
+    if (nombreRal) b.who.add(nombreRal)
   }
 
   const filas = Array.from(acc.values())
@@ -356,6 +372,7 @@ export function construirTablero(
       cantidad: Math.round(a.cant * 1000) / 1000,
       numTomas: a.n,
       rqNumeros: Array.from(a.rqs).sort(),
+      atendidos: Array.from(a.who).sort((x, y) => x.localeCompare(y, 'es')),
     }))
     .sort(
       (x, y) =>
@@ -379,6 +396,7 @@ export function construirTablero(
       descripcion: b.desc,
       cantidad: Math.round(b.cant * 1000) / 1000,
       numTomas: b.n,
+      atendidos: Array.from(b.who).sort((x, y) => x.localeCompare(y, 'es')),
     }))
     .sort(
       (x, y) =>

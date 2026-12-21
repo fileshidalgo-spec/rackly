@@ -132,7 +132,8 @@ export function TableroExcelDialog({
             para OPs distintas va en filas separadas, NUNCA se suman RQs de
             OPs distintas (salidas netas del almacén, reversas descontadas),
             sin total general. Solo incluye los artículos con check de
-            confirmación en BIG MAGIC.
+            confirmación en BIG MAGIC. 2026-12-21: bajo cada SKU va la fila
+            «Atendió: …» (quiénes lo atendieron — RQs y RAL).
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">

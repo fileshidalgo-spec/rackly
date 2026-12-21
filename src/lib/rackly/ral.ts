@@ -607,7 +607,7 @@ export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
   const { data, error } = await dataClient
     .from('ral_items')
     .select(
-      'codigo, descripcion, cantidad_atendida, atendido_en, fecha_almacen, turno_almacen, mov_big_magic, ral:rals!inner(turno, linea, documento, big_magic_atendido)'
+      'codigo, descripcion, cantidad_atendida, atendido_en, fecha_almacen, turno_almacen, mov_big_magic, usuario_atencion, ral:rals!inner(turno, linea, documento, big_magic_atendido)'
     )
     .gt('cantidad_atendida', 0)
     .not('atendido_en', 'is', null)
@@ -622,6 +622,7 @@ export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
     fecha_almacen: string | null
     turno_almacen: string | null
     mov_big_magic: boolean | null
+    usuario_atencion: string | null
     ral: { turno: string | null; linea: string | null; documento: string | null; big_magic_atendido: boolean | null } | null
   }
   return ((data ?? []) as unknown as Fila[]).map((r) => ({
@@ -639,6 +640,10 @@ export async function cargarSalidasRalTablero(): Promise<SalidaRalTablero[]> {
     // con la RQ) también abre el gate — la confirmación de ESTE artículo en
     // el ERP es suficiente; no exige marcar toda la cabecera.
     movBigMagicOk: r.mov_big_magic === true,
+    // MEJORA 2026-12-21 (pedido del almacén): QUIÉN atendió el ítem — entra
+    // al Tablero como la fila «Atendió: …» bajo cada SKU (paridad con la RQ,
+    // cuya hoja Materiales ya lo trae por ítem).
+    atendidoPor: r.usuario_atencion ?? '',
   }))
 }
 

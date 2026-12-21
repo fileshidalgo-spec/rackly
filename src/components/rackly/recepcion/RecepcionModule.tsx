@@ -47,6 +47,7 @@ import {
 import type { TurnoRecepcion } from '@/lib/rackly/turno'
 import {
   listarRecepciones,
+  listarRecepcionesGuias,
   listarRecepcionesPorDocumento,
   listarRecepcionesRango,
   crearRecepciones,
@@ -185,6 +186,15 @@ export function RecepcionModule() {
   const [verTodoHistorial, setVerTodoHistorial] = useState(false)
   const [fechaDesde, setFechaDesde] = useState(() => ayerISO())
   const [fechaHasta, setFechaHasta] = useState('')
+  // MEJORA 2026-12-21 (pedido 1.1 revisado): carga POR GUÍAS — el total y la
+  // paginación cuentan GUÍAS (50 guías completas por página, cada una con
+  // todas sus filas dentro). modoGuias=false solo en el respaldo por filas.
+  const [guiasCargadas, setGuiasCargadas] = useState(0)
+  const [modoGuias, setModoGuias] = useState(true)
+  // El ÚNICO filtro de fechas vive en un diálogo (rango o una fecha sola).
+  const [filtroFechasAbierto, setFiltroFechasAbierto] = useState(false)
+  // Aviso de respaldo UNA sola vez: el polling repetiría el toast cada 8 s.
+  const fallbackAvisadoRef = useRef(false)
   const [offset, setOffset] = useState(0)
   const [saving, setSaving] = useState(false)
   /** R6: id de la guía cuyo cambio de estado está en vuelo (anti-carrera). */
@@ -674,18 +684,55 @@ export function RecepcionModule() {
         filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado, desde: fDesde, hasta: fHasta }
         // PESTAÑA (seccionRef, no closure): cada listado SOLO trae su tipo —
         // guías ≠ devoluciones de línea (migración tipo_recepcion).
-        const { filas: filasNuevas, total: totalNuevo } = await listarRecepciones({
-          busqueda: fBusqueda,
-          estado: fEstado,
-          tipoRecepcion: tipoDeSeccion(seccionRef.current),
-          desde: fDesde,
-          hasta: fHasta,
-          limit: PAGE_SIZE,
-          offset: nuevoOffset,
-        })
+        // MEJORA 2026-12-21 (pedido 1.1 revisado): carga POR GUÍAS vía RPC
+        // recepcion_listar_guias — 50 guías COMPLETAS por página (todas sus
+        // filas dentro), un round-trip, RLS del usuario. Respaldo honesto si
+        // el RPC no estuviera disponible: listado por filas (listarRecepciones)
+        // avisando UNA sola vez — la app sigue funcionando igual.
+        let filasNuevas: RegistroRecepcion[]
+        let totalNuevo: number
+        let porGuias = true
+        try {
+          const r = await listarRecepcionesGuias({
+            busqueda: fBusqueda,
+            estado: fEstado,
+            tipoRecepcion: tipoDeSeccion(seccionRef.current),
+            desde: fDesde,
+            hasta: fHasta,
+            limit: PAGE_SIZE,
+            offset: nuevoOffset,
+          })
+          filasNuevas = r.filas
+          totalNuevo = r.total
+        } catch (rpcErr: unknown) {
+          const r = await listarRecepciones({
+            busqueda: fBusqueda,
+            estado: fEstado,
+            tipoRecepcion: tipoDeSeccion(seccionRef.current),
+            desde: fDesde,
+            hasta: fHasta,
+            limit: PAGE_SIZE,
+            offset: nuevoOffset,
+          })
+          filasNuevas = r.filas
+          totalNuevo = r.total
+          porGuias = false
+          if (!fallbackAvisadoRef.current) {
+            fallbackAvisadoRef.current = true
+            toast.warning('Carga por guías no disponible', {
+              description:
+                'Se muestra el listado por filas (modo anterior). Detalle: ' + mensajeError(rpcErr),
+            })
+          }
+        }
         if (gen !== cargaGenRef.current) return // llegó una carga más reciente
+        // Conteo POR GUÍAS para el «Cargar más (X de Y guías)»: re-agrupar
+        // las filas nuevas (misma clave) — barato (≤50 guías por página).
+        const nGuiasPagina = porGuias ? agruparGuias(filasNuevas).length : filasNuevas.length
         setFilas((prev) => (reemplazar ? filasNuevas : [...prev, ...filasNuevas]))
         setTotal(totalNuevo)
+        setModoGuias(porGuias)
+        if (porGuias) setGuiasCargadas((prev) => (reemplazar ? nGuiasPagina : prev + nGuiasPagina))
         // MEJORA 2026-12-21: si una búsqueda por texto da 0 dentro del rango
         // de fechas, avisar — la guía no «desapareció», está fuera del rango
         // (el default solo trae lo ingresado desde un día antes de hoy).
@@ -1173,7 +1220,22 @@ export function RecepcionModule() {
     }
   }
 
-  const hayMas = filas.length < total
+  // MEJORA 2026-12-21 (pedido 1.1 revisado): «hay más» cuenta GUÍAS cuando
+  // la carga es por guías (total = nº de guías del filtro); por filas en el
+  // modo respaldo.
+  const hayMas = modoGuias ? guiasCargadas < total : filas.length < total
+
+  /** Texto del ÚNICO filtro de fechas (chip del botón): default «desde ayer»,
+   *  rango elegido, una fecha sola o historial completo. */
+  function textoRangoFechas(): string {
+    if (verTodoHistorial) return 'todo el histórico'
+    const d = fechaDesde
+    const h = fechaHasta
+    if (d && h) return `${d} al ${h}`
+    if (d && !h) return d === ayerISO() ? `desde ayer (${d})` : `desde ${d}`
+    if (!d && h) return `hasta ${h}`
+    return 'sin límite'
+  }
 
   return (
     <div className="space-y-5">
@@ -1504,49 +1566,19 @@ export function RecepcionModule() {
             ))}
           </SelectContent>
         </Select>
-        {/* MEJORA 2026-12-21 (pedido 1.1): rango POR FECHA — sin selección el
-            default es DESDE un día antes de hoy (Lima). Filtra por la columna
-            `fecha` (indexada) para no recorrer las ~18K filas-artículo del
-            histórico en cada carga ni en cada refresco en vivo (8 s). */}
-        {!verTodoHistorial && (
-          <Input
-            type="date"
-            value={fechaDesde}
-            max={fechaHasta || undefined}
-            onChange={(e) => setFechaDesde(e.target.value)}
-            className="w-full sm:w-36"
-            title="Desde (default: un día antes de hoy)"
-            aria-label="Filtrar desde"
-          />
-        )}
-        {!verTodoHistorial && (
-          <Input
-            type="date"
-            value={fechaHasta}
-            min={fechaDesde || undefined}
-            onChange={(e) => setFechaHasta(e.target.value)}
-            className="w-full sm:w-36"
-            title="Hasta (vacío = hasta hoy)"
-            aria-label="Filtrar hasta"
-          />
-        )}
+        {/* MEJORA 2026-12-21 (pedido 1.1 revisado): UN SOLO filtro de fechas —
+            el chip abre un diálogo donde se elige un RANGO (Desde+Hasta) o UNA
+            FECHA (solo Desde; Hasta vacío = hasta hoy). El default sigue siendo
+            desde un día antes de hoy (Lima), indexado, sin cargar el histórico. */}
         <Button
           variant="outline"
-          onClick={() => {
-            if (!verTodoHistorial) {
-              toast.info('Historial completo', {
-                description:
-                  'Se quita el límite de fecha y se recorre TODO el histórico (18 mil+ filas): puede tardar más. Elige fechas para acotar.',
-              })
-            }
-            setVerTodoHistorial((v) => !v)
-          }}
+          onClick={() => setFiltroFechasAbierto(true)}
           disabled={loading}
           className="gap-2 whitespace-nowrap"
-          title="Ver TODO el histórico sin límite de fecha"
+          title="Filtrar por fecha: rango o una sola fecha"
         >
           <CalendarDays className="h-4 w-4" />
-          {verTodoHistorial ? 'Volver a recientes' : 'Historial completo'}
+          Fechas: {textoRangoFechas()}
         </Button>
         <Button variant="outline" onClick={buscar} disabled={loading} className="gap-2">
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
@@ -1563,6 +1595,82 @@ export function RecepcionModule() {
           Excel por rango
         </Button>
       </div>
+
+      {/* ── Filtro de fechas (ÚNICO control): rango o una fecha ── */}
+      <Dialog open={filtroFechasAbierto} onOpenChange={setFiltroFechasAbierto}>
+        <DialogContent className="max-w-[calc(100vw-1rem)] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Fechas del listado</DialogTitle>
+            <DialogDescription>
+              Filtra por fecha de documento: elige un RANGO (Desde y Hasta) o solo UNA FECHA (deja Hasta vacío =
+              hasta hoy). El default muestra lo ingresado desde un día antes de hoy.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <label htmlFor="rcp-fecha-desde" className="text-xs font-medium text-slate-500">
+              Desde
+            </label>
+            <Input
+              id="rcp-fecha-desde"
+              type="date"
+              value={verTodoHistorial ? '' : fechaDesde}
+              max={fechaHasta || undefined}
+              onChange={(e) => {
+                setVerTodoHistorial(false)
+                setFechaDesde(e.target.value)
+              }}
+            />
+            <label htmlFor="rcp-fecha-hasta" className="text-xs font-medium text-slate-500">
+              Hasta (vacío = hasta hoy)
+            </label>
+            <Input
+              id="rcp-fecha-hasta"
+              type="date"
+              value={verTodoHistorial ? '' : fechaHasta}
+              min={fechaDesde || undefined}
+              onChange={(e) => {
+                setVerTodoHistorial(false)
+                setFechaHasta(e.target.value)
+              }}
+            />
+            {verTodoHistorial && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5">
+                Modo HISTORIAL COMPLETO activo: se ignoran las fechas y se recorren las 18 mil+ filas (puede tardar
+                más).
+              </p>
+            )}
+          </div>
+          <DialogFooter className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              className="gap-2"
+              onClick={() => {
+                if (!verTodoHistorial) {
+                  toast.info('Historial completo', {
+                    description:
+                      'Se quita el límite de fecha y se recorre TODO el histórico (18 mil+ filas): puede tardar más.',
+                  })
+                }
+                setVerTodoHistorial((v) => !v)
+              }}
+            >
+              <CalendarDays className="h-4 w-4" />
+              {verTodoHistorial ? 'Volver a fechas' : 'Ver TODO el histórico'}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setVerTodoHistorial(false)
+                setFechaDesde(ayerISO())
+                setFechaHasta('')
+              }}
+            >
+              Default (desde ayer)
+            </Button>
+            <Button onClick={() => setFiltroFechasAbierto(false)}>Listo</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ── EN VIVO: la lista se refresca sola (realtime + polling de
           respaldo). El usuario debe poder COMPROBAR de un vistazo que la
@@ -1958,7 +2066,9 @@ export function RecepcionModule() {
             className="gap-2"
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            Cargar más ({filas.length} de {total} filas · agrupadas por guía)
+            {modoGuias
+              ? `Cargar más (${guiasCargadas} de ${total} guías · cada una con todas sus filas)`
+              : `Cargar más (${filas.length} de ${total} filas · agrupadas por guía)`}
           </Button>
         </div>
       )}

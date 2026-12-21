@@ -306,6 +306,47 @@ export async function listarRecepciones(
 }
 
 /**
+ * MEJORA 2026-12-21 (pedido 1.1 revisado — Módulo Recepción): listar POR
+ * GUÍAS vía RPC `recepcion_listar_guias` (migración 20261221). Cada página
+ * trae `limit` GUÍAS COMPLETAS — todas sus filas de artículos dentro — en
+ * UN solo round-trip, en vez de 50 filas-artículo sueltas (una guía de 44
+ * artículos consumía casi toda la página y «50 de 18544 filas» confundía).
+ *
+ *   · Paginación real por la CLAVE DE GUÍA (misma semántica que claveGuiaDe
+ *     del cliente: guia_id, o identidad de documento para filas residuales
+ *     sin guia_id) → una guía jamás queda partida entre dos páginas.
+ *   · SECURITY INVOKER: hereda el RLS del usuario que llama.
+ *   · total = NÚMERO DE GUÍAS del filtro (ya no de filas).
+ *   · El cliente re-ensambla cada guía con agruparGuias (misma clave), así
+ *     el reordenamiento determinista y los estados mezclados se calculan
+ *     una sola vez, en el mismo lugar que siempre.
+ */
+export async function listarRecepcionesGuias(
+  filtros: FiltrosRecepcion = {}
+): Promise<{ filas: RegistroRecepcion[]; total: number }> {
+  const { busqueda = '', estado = '', tipoRecepcion = '', desde = '', hasta = '', limit = 50, offset = 0 } = filtros
+  const { data, error } = await dataClient.rpc('recepcion_listar_guias', {
+    p_tipo: tipoRecepcion.trim(),
+    p_estado: estado.trim(),
+    p_busqueda: terminoBusquedaSeguro(busqueda),
+    p_desde: desde.trim() || null,
+    p_hasta: hasta.trim() || null,
+    p_limit: limit,
+    p_offset: offset,
+  })
+  if (error) throw error
+  const env = (typeof data === 'string' ? JSON.parse(data) : data) as {
+    total?: number
+    guias?: { articulos?: Record<string, unknown>[] }[]
+  }
+  const guias = env.guias ?? []
+  // Aplanar EN ORDEN DE GUÍA: el módulo re-agrupa con agruparGuias (misma
+  // clave) y obtiene exactamente las mismas GuiaAgrupada de siempre.
+  const filas = guias.flatMap((g) => (g.articulos ?? []).map((r) => mapRecepcion(r)))
+  return { filas, total: Number(env.total ?? guias.length) }
+}
+
+/**
  * Trae TODAS las filas de recepcion_registros en un RANGO de fechas de
  * documento [desde, hasta] (inclusivo, columna `fecha`) de UN tipo_recepcion
  * (pestaña: 'guia' | 'devolucion'). Sirve al Excel por rango (pedido

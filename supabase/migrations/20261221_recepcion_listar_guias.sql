@@ -24,6 +24,15 @@
 -- Compatibilidad: listarRecepciones (por filas) queda como respaldo del
 -- cliente si esta función no estuviera disponible.
 
+-- FIX 2026-12-21 (deduplicación): la v1 de ESTE archivo firmaba
+-- p_desde/p_hasta como DATE; al endurecerlas a TEXT con CREATE OR REPLACE
+-- la firma vieja quedó de overload en BD y PostgREST no podía elegir entre
+-- candidatas («Could not choose the best candidate function between: ...
+-- p_desde => date ... p_desde => text») → el cliente caía al respaldo por
+-- filas. Con UNA sola firma PostgREST resuelve por nombre. El DROP IF
+-- EXISTS deja el archivo replay-seguro para BD con la v1 aplicada.
+DROP FUNCTION IF EXISTS public.recepcion_listar_guias(text, text, text, date, date, int, int);
+
 CREATE OR REPLACE FUNCTION public.recepcion_listar_guias(
   p_tipo text DEFAULT '',
   p_estado text DEFAULT '',

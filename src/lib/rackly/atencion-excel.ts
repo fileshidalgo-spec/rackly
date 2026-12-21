@@ -29,7 +29,7 @@ import type { DatosReporte, ReporteRq, ReporteItem, ReporteToma, KpisAtencion, S
 import { kpisAtencion, resumenPorArticulo, serieRqsPorDia, serieRqsPorLinea, topArticulosAtendidos } from '@/lib/rackly/atencion-reporte'
 import type { FilaTablero, FilaTableroPorRq } from '@/lib/rackly/atencion-tablero'
 import { turnoDeToma } from '@/lib/rackly/atencion-tablero'
-import { fechaHoraLima } from '@/lib/rackly/formato'
+import { fechaHoraLima, redondearCantidad } from '@/lib/rackly/formato'
 import type { CierreAlmacen } from '@/lib/rackly/cierre-almacen'
 
 type Celda = { s?: Record<string, unknown>; t?: string; v?: unknown   /** Formato numérico de la celda (xlsx-js-style), p. ej. «#,##0». */
@@ -80,7 +80,9 @@ export function filasHojaMateriales(
   const rq = new Map(rqs.map((r) => [r.id, r]))
   return items.map((it, i) => {
     const h = rq.get(it.rqId)
-    const pendiente = Math.max(it.cantidad - it.cantidadAtendida, 0)
+    // Normalizado: sin él un residuo float (7e-14) marcaba 'Parcial' un ítem
+    // que la app muestra Completo — contradicción en la misma fila (auditoría 2026-12-18).
+    const pendiente = redondearCantidad(Math.max(it.cantidad - it.cantidadAtendida, 0))
     return {
       'Nº': i + 1,
       'Nº RQ': h?.numeroRq ?? '',

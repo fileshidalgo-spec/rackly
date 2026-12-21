@@ -112,7 +112,12 @@ type FefoResult = {
 /** Calcula FEFO (First Expired First Out) a partir de un pool de detalles.
  *  Agrupa ingresos por (bloque_id, fecha_vencimiento), suma salidas por bloque_id,
  *  descuenta salidas del pool ordenado por fecha, y retorna los lotes restantes.
- *  Si se pasa `groupKeyFn`, agrupa por esa clave en vez de solo `bloque_id`. */
+ *  Si se pasa `groupKeyFn`, agrupa por esa clave en vez de solo `bloque_id`.
+ *
+ *  @deprecated SIN LLAMADORES (auditoría 2026-12-18): la fuente única del FEFO
+ *  es `lotesRestantesPorBloque` (descuento dirigido, sin lotes fantasma). Esta
+ *  versión antigua agrupa salidas por total y reintroduciría ese bug si se
+ *  reactiva — no usar; conservada solo como referencia hasta eliminarla. */
 function calcularFEFO(
   entries: FefoInputEntry[],
   groupKeyFn?: (e: FefoInputEntry) => string
@@ -2445,7 +2450,10 @@ export async function cargarVistaColumna(
     .select('id')
     .eq('sector_id', sectorId)
     .eq('letra', columnaLetra)
-    .single()
+    // Auditoría 2026-12-18 (B8b): .single() lanzaba PGRST116 con 0 filas y la
+    // rama `if (!colData) return []` era inalcanzable; .maybeSingle() la hace
+    // real (columna sin fila → estado legítimo, no excepción).
+    .maybeSingle()
   // FIX auditoría Task 20 (E1): un error de consulta ya NO se traga devolviendo
   // [] (el usuario veía la columna vacía sin saber que falló). throw → el
   // consumidor principal (loadColumnDetail) ya muestra toast de error; el

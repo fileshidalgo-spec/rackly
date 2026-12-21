@@ -22,7 +22,7 @@
  */
 
 import { dataClient } from '@/lib/supabase/client'
-import { hoyLimaISO } from '@/lib/rackly/formato'
+import { hoyLimaISO, redondearCantidad } from '@/lib/rackly/formato'
 
 // ═══════════════════════════════════════════════════════════════════
 // TIPOS (filas crudas mapeadas)
@@ -357,7 +357,11 @@ export type KpisAtencion = {
 }
 
 export function kpisAtencion(rqs: ReporteRq[], items: ReporteItem[]): KpisAtencion {
-  const materialesAtendidos = items.filter((i) => i.cantidadAtendida >= i.cantidad && i.cantidad > 0).length
+  // Comparación normalizada (auditoría 2026-12-18): filas legacy con residuo
+  // float subestimaban "Materiales completados" y el % de atención.
+  const materialesAtendidos = items.filter(
+    (i) => redondearCantidad(i.cantidadAtendida) >= redondearCantidad(i.cantidad) && i.cantidad > 0
+  ).length
   const unidadesPedidas = Math.round(items.reduce((s, i) => s + i.cantidad, 0))
   const unidadesAtendidas = Math.round(items.reduce((s, i) => s + i.cantidadAtendida, 0))
   return {

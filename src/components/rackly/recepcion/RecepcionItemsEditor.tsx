@@ -57,7 +57,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { proveedoresDe, requiereProveedor } from '@/lib/utils'
-import { PROVEEDORES_FILM } from '@/lib/rackly/constants'
 import {
   Plus,
   Trash2,
@@ -238,10 +237,15 @@ export function RecepcionItemsEditor({
       enCatalogo: Boolean(cat),
       matchPorDescripcion: false,
       revision: false,
-      // El proveedor pertenece al ARTÍCULO: si el nuevo código/descripción
-      // ya no es lámina/stretch, el elegido antes sobra (evita arrastrar un
-      // proveedor de film a un producto que no lo es).
-      proveedor: requiereProveedor(descripcion) ? it.proveedor : '',
+      // El proveedor pertenece al ARTÍCULO: se conserva SOLO si sigue siendo
+      // una opción válida de SU lista (regla única proveedoresDe — auditoría
+      // 2026-12-18: antes sobrevivía un proveedor de film al pasar la fila a
+      // etiquetas, y viceversa).
+      proveedor:
+        requiereProveedor(descripcion) &&
+        (proveedoresDe(descripcion) as readonly string[]).includes(it.proveedor ?? '')
+          ? it.proveedor
+          : '',
     })
     // Reabrir menú con las sugerencias del nuevo texto
     if (valor.trim()) {
@@ -265,7 +269,13 @@ export function RecepcionItemsEditor({
       enCatalogo: true,
       matchPorDescripcion: false,
       revision: false,
-      proveedor: requiereProveedor(cat.descripcion) ? items[idx].proveedor : '',
+      // Misma regla única que onCodigoChange: el proveedor solo sobrevive si
+      // es opción válida de la lista del nuevo material.
+      proveedor:
+        requiereProveedor(cat.descripcion) &&
+        (proveedoresDe(cat.descripcion) as readonly string[]).includes(items[idx].proveedor ?? '')
+          ? items[idx].proveedor
+          : '',
     })
     setMenuIdx(null)
   }

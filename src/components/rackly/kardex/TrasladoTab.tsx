@@ -10,6 +10,7 @@ import {
 } from '@/lib/rackly/kardex'
 import { agruparPoolsLote, remanentesDePool, textoLoteFisico } from '@/lib/rackly/lotes'
 import { calcularTurno } from '@/lib/rackly/turno'
+import { aNumero } from '@/lib/rackly/formato'
 import { BLOQUES, PISOS, torresDeBloque, posicionesDeBloque } from '@/lib/rackly/ubicaciones'
 import { useAuth } from '@/hooks/useAuth'
 import { useMovimientosRealtime, reintentarMovimientos, refrescarMovimientosIncremental, type EstadoMovs } from '@/hooks/useMovimientosRealtime'
@@ -213,7 +214,9 @@ export function TrasladoTab() {
 
   const origin = locations.find((l) => makeOriginKey(l) === selectedOrigin)
 
-  const qtyNum = parseFloat(qty) || 0
+  // Auditoría 2026-12-18 (regla D1): aNumero — parseFloat('80,5')=80 trunca
+  // cantidades con coma decimal.
+  const qtyNum = aNumero(qty) || 0
   // Total de la POSICIÓN (todos los lotes): base para los ajustes automáticos.
   // origin.stock = stock del LOTE elegido (fila seleccionada).
   const originTotal = origin?.stockTotalPos ?? origin?.stock ?? 0
@@ -281,7 +284,7 @@ export function TrasladoTab() {
     const itemKey = `${stockItem.codigo}-${stockItem.codigoInc ?? ''}-${stockItem.fVencimiento || ''}`
     const isTotal = salidaParcialTotal[itemKey] === true
     const cantStr = salidaParcialCant[itemKey] || ''
-    const cantNum = isTotal ? stockItem.stock : parseFloat(cantStr)
+    const cantNum = isTotal ? stockItem.stock : aNumero(cantStr)
     if (isNaN(cantNum) || cantNum <= 0) { toast.error('Cantidad inválida'); return }
     if (cantNum > stockItem.stock) { toast.error(`Máximo: ${stockItem.stock} ${stockItem.un}`); return }
     // Lote ELEGIDO (FEFO pre-marcado): la salida descuenta EXACTAMENTE ese lote

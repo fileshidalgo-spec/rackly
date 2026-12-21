@@ -766,6 +766,21 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
     // atómica transito_registrar_envio crea el ingreso en ESTA posición Y
     // marca Tránsito en la MISMA transacción — el palet jamás queda
     // «pendiente fantasma» (incidente 2026-10-29).
+    // Auditoría 2026-12-18: el ingreso por rótulo registra el artículo DEL
+    // RÓTULO (recepcionId) — si el operario cambió el código en el formulario
+    // (autocompletado o digitado), la BD grababa A mientras la UI mostraba B.
+    // Bloquea el mismatch antes de tocar la transacción.
+    if (
+      ingRotulo &&
+      ingTipo === 'ingreso' &&
+      !ingRotulo.yaTransferido &&
+      ingCodigo.trim().toUpperCase() !== ingRotulo.codigo.toUpperCase()
+    ) {
+      toast.error('El código del formulario no coincide con el rótulo escaneado', {
+        description: `Rótulo: ${ingRotulo.codigo} — Formulario: ${ingCodigo.trim().toUpperCase()}. Corrige el código o cancela el escaneo.`,
+      })
+      return
+    }
     if (ingRotulo && ingTipo === 'ingreso' && !ingRotulo.yaTransferido) {
       const errValid = validarCantidadRotulo(q, ingRotulo)
       if (errValid) { toast.error(errValid); return }
@@ -977,6 +992,11 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
   async function ejecutarTraslado() {
     if (!detail || !perfil || !trItem) return
     const qty = aNumero(trCantidad)
+    // Auditoría 2026-12-18: guard aquí (no solo en doTransferir) — «Trasladar
+    // de todas formas» invocaba esta función sin validar; con qty NaN las
+    // comparaciones quedaban falsas y mostraba «Traslado registrado» sin
+    // registrar nada.
+    if (!Number.isFinite(qty) || qty <= 0) { toast.error('Cantidad inválida para el traslado'); return }
     setActionBusy(true)
     try {
       // FIX auditoría Task 20 (M-1): traslado LOTE-POR-LOTE (misma corrección
@@ -1002,9 +1022,10 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
       }
 
       if (cabeEnLoteElegido) {
-        // La cantidad cabe en el lote seleccionado: UNA llamada (comportamiento previo)
+        // La cantidad cabe en el lote seleccionado: UNA llamada (comportamiento previo).
+        // Nota auditoría 2026-12-18: en este camino es INTENCIONAL dejar el saldo
+        // fantasma en origen (sin compensación) — no restaurar el no-op eliminado.
         llamadas.push({ fv: fvElegido, cantidad: qty, ajuste: trTieneAjuste ? trDiferencia : 0, loteFisico: loteFisicoDe(fvElegido) })
-        if (trFalta && !trCorregirDiferencia) fantasmaSalida = 0
       } else {
         // Reparto: PRIMERO el lote elegido, luego el resto en orden FEFO
         // (lotes con fecha primero ascendente, sin fecha al final).

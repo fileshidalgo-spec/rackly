@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { stockPisoBuscar, type StockPisoItem } from '@/lib/piso/api'
 import { targetDesdeStockItem, type PisoTargetPosicion } from '@/lib/piso/navegacion'
 import { findCatalogoByCodigo, fetchCatalogo, isCatalogoLoaded } from '@/lib/rackly/catalogo'
+import { redondearCantidad } from '@/lib/rackly/formato'
 import { loadTabState, saveTabState } from '@/lib/rackly/tab-state'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -123,7 +124,9 @@ export function PisoStockTab({
   // del header mostraba la suma de ambos, contradiciendo las filas).
   const stockPorCodigo = new Map<string, number>()
   for (const item of filtered) {
-    stockPorCodigo.set(item.bloque_codigo, (stockPorCodigo.get(item.bloque_codigo) ?? 0) + item.cantidad)
+    // Auditoría 2026-12-18: redondear la acumulación — el residuo binario se
+    // pintaba en el badge del código (143.64000000000001).
+    stockPorCodigo.set(item.bloque_codigo, redondearCantidad((stockPorCodigo.get(item.bloque_codigo) ?? 0) + item.cantidad))
   }
 
   // Group filtered results by bloque_codigo for better readability
@@ -134,7 +137,7 @@ export function PisoStockTab({
     grouped.set(item.bloque_codigo, arr)
   }
 
-  const totalFiltered = filtered.reduce((sum, i) => sum + i.cantidad, 0)
+  const totalFiltered = redondearCantidad(filtered.reduce((sum, i) => sum + i.cantidad, 0))
 
   // ── PANEL CRUZADO: códigos candidatos para la ventana inferior (Racks) ──
   // Prioridad: los códigos que la búsqueda matcheó (agrupados arriba); si la

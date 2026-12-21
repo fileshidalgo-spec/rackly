@@ -230,11 +230,15 @@ export function CatalogoTab() {
     }
     setFormBusy(true)
     try {
-      const { data: sbmData } = await dataClient
+      // Auditoría 2026-12-18: revisar el error — si esta lectura falla,
+      // existingSBM=0 mandaba un código existente a la rama INSERT (23505
+      // engañoso) o sobreescribía stock_big_magic con 0.
+      const { data: sbmData, error: errSbm } = await dataClient
         .from('catalogo')
         .select('stock_big_magic')
         .eq('codigo', formCodigo.trim().toUpperCase())
         .maybeSingle()
+      if (errSbm) throw errSbm
 
       const existingSBM = (sbmData as Record<string, unknown>)?.stock_big_magic ?? 0
 

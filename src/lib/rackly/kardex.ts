@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { exigirBorradas } from '@/lib/rackly/eliminacion-honesta'
 import { ERR_ELIMINAR_BLOQUEADO, errorControlado } from '@/lib/rackly/errores'
 import { normalizarCodigoInc } from '@/lib/rackly/inc-norm'
+import { aNumero } from '@/lib/rackly/formato'
 
 export type Turno = typeof TURNO_DIA | typeof TURNO_NOCHE
 export type TipoMovimiento = 'ingreso' | 'salida' | 'devolucion' | 'traslado'
@@ -1395,7 +1396,9 @@ export function itemsTrasladoDesdeUbicacion(
       continue
     }
     const raw = cantidades[art.codigo] ?? String(art.stock)
-    const cantidad = Math.round((parseFloat(raw) || 0) * 1000) / 1000
+    // Auditoría 2026-12-18 (regla D1): aNumero — con "0,5" parseFloat daba 0 y
+    // el artículo se OMITÍA del traslado de ubicación completa sin aviso.
+    const cantidad = Math.round((aNumero(raw) || 0) * 1000) / 1000
     if (cantidad <= 0) continue
     items.push({
       codigo: art.codigo,

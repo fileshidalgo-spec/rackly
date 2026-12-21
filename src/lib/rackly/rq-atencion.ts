@@ -414,23 +414,31 @@ export async function listarRqs(
   // marca de encabezado) — nunca bloquea la lista.
   const ids = filas.map((f) => f.id)
   if (ids.length > 0) {
-    const { data: cov, error: eCov } = await dataClient
-      .from('rq_atencion_items')
-      .select('rq_id, big_magic_atendido')
-      .in('rq_id', ids)
-    if (!eCov) {
-      const cobertura = new Map<string, { ok: number; total: number }>()
-      for (const c of (cov ?? []) as { rq_id: string; big_magic_atendido: boolean | null }[]) {
-        const acc = cobertura.get(c.rq_id) ?? { ok: 0, total: 0 }
-        acc.total += 1
-        if (c.big_magic_atendido === true) acc.ok += 1
-        cobertura.set(c.rq_id, acc)
+    // Auditoría 2026-12-18: paginar por filas (.range) — PostgREST trunca en
+    // max_rows (~1000) y los chips Big Magic quedaban falsos en páginas con
+    // muchas RQs (patrón de listarRals). Si una lectura falla se degrada a
+    // 0/0 como antes — nunca bloquea la lista.
+    const cobertura = new Map<string, { ok: number; total: number }>()
+    for (let from = 0; ; from += 1000) {
+      const { data: cov, error: eCov } = await dataClient
+        .from('rq_atencion_items')
+        .select('rq_id, big_magic_atendido')
+        .in('rq_id', ids)
+        .range(from, from + 999)
+      if (!eCov) {
+        for (const c of (cov ?? []) as { rq_id: string; big_magic_atendido: boolean | null }[]) {
+          const acc = cobertura.get(c.rq_id) ?? { ok: 0, total: 0 }
+          acc.total += 1
+          if (c.big_magic_atendido === true) acc.ok += 1
+          cobertura.set(c.rq_id, acc)
+        }
       }
-      for (const f of filas) {
-        const c = cobertura.get(f.id)
-        f.bigMagicOk = c?.ok ?? 0
-        f.bigMagicTotal = c?.total ?? 0
-      }
+      if (eCov || !cov || cov.length < 1000) break
+    }
+    for (const f of filas) {
+      const c = cobertura.get(f.id)
+      f.bigMagicOk = c?.ok ?? 0
+      f.bigMagicTotal = c?.total ?? 0
     }
   }
   return { filas, total: count ?? (data ?? []).length }
@@ -1117,14 +1125,14 @@ export function agregarRevision(
     if (conPosicion) {
       const previa = porPosicion.get(t.ubicacion)
       if (previa) {
-        previa.sacado += t.cantidad
-        if (t.cantidad > 0) cobertura += t.cantidad
+        previa.sacado = redondearCantidad(previa.sacado + t.cantidad)
+        if (t.cantidad > 0) cobertura = redondearCantidad(cobertura + t.cantidad)
         previa.tomas.push(t)
         if (t.saldoResultante !== null) previa.saldoAlMomento = t.saldoResultante
         if (t.usuarioNombre && !previa.usuarios.includes(t.usuarioNombre)) previa.usuarios.push(t.usuarioNombre)
         if (t.fecha > previa.ultimaFecha) previa.ultimaFecha = t.fecha
       } else {
-        if (t.cantidad > 0) cobertura += t.cantidad
+        if (t.cantidad > 0) cobertura = redondearCantidad(cobertura + t.cantidad)
         porPosicion.set(t.ubicacion, {
           ubicacion: t.ubicacion,
           origen: t.origen === 'piso' ? 'piso' : 'racks',
@@ -1153,11 +1161,11 @@ export function agregarRevision(
     ),
     desdeTransito:
       transito.length > 0
-        ? { sacado: transito.reduce((s, t) => s + t.cantidad, 0), tomas: transito }
+        ? { sacado: redondearCantidad(transito.reduce((s, t) => s + t.cantidad, 0)), tomas: transito }
         : null,
     manualSinPosicion:
       manual.length > 0
-        ? { sacado: manual.reduce((s, t) => s + t.cantidad, 0), tomas: manual }
+        ? { sacado: redondearCantidad(manual.reduce((s, t) => s + t.cantidad, 0)), tomas: manual }
         : null,
     totalRevertido,
     coberturaConPosicion: cobertura,
@@ -1260,7 +1268,7 @@ export async function atenderItemRq(
 
   // Respaldo (RPC no disponible): lectura → suma con guard optimista
   const razon = error?.message ?? ''
-  if (/excede|mayor que cero|no encontrado/i.test(razon)) throw new Error(razon)
+  if (/excede|mayor que cero|no encontrado|NO_AUTORIZADO/i.test(razon)) throw new Error(razon)
   const { data: previo, error: ePrevio } = await dataClient
     .from('rq_atencion_items')
     .select('*')
@@ -1279,7 +1287,9 @@ export async function atenderItemRq(
     .update({
       cantidad_atendida: nuevo,
       usuario_atencion: usuarioNombre || itemPrevio.usuarioAtencion,
-      atendido_en: nuevo >= itemPrevio.cantidad ? new Date().toISOString() : null,
+      // Comparación normalizada: filas legacy con residuo float quedaban con
+      // atendido_en=null aunque el estado las viera 'Atendido' (auditoría 2026-12-18).
+      atendido_en: nuevo >= redondearCantidad(itemPrevio.cantidad) ? new Date().toISOString() : null,
     })
     .eq('id', itemId)
     .eq('cantidad_atendida', itemPrevio.cantidadAtendida) // guard optimista
@@ -1307,7 +1317,7 @@ export async function revertirItemRq(
   if (!error && data) return mapItem(data as Record<string, unknown>)
 
   const razon = error?.message ?? ''
-  if (/mayor que cero|no encontrado/i.test(razon)) throw new Error(razon)
+  if (/mayor que cero|no encontrado|NO_AUTORIZADO/i.test(razon)) throw new Error(razon)
   const { data: previo, error: ePrevio } = await dataClient
     .from('rq_atencion_items')
     .select('*')
@@ -1321,7 +1331,7 @@ export async function revertirItemRq(
     .from('rq_atencion_items')
     .update({
       cantidad_atendida: nuevo,
-      atendido_en: nuevo >= itemPrevio.cantidad ? itemPrevio.atendidoEn : null,
+      atendido_en: nuevo >= redondearCantidad(itemPrevio.cantidad) ? itemPrevio.atendidoEn : null,
     })
     .eq('id', itemId)
     .eq('cantidad_atendida', itemPrevio.cantidadAtendida)

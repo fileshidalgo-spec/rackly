@@ -232,8 +232,12 @@ async function recalcularEstadoRal(ralId: string): Promise<void> {
     .eq('ral_id', ralId)
   if (eItems) throw eItems
   const filas = (items ?? []) as Record<string, unknown>[]
+  // Auditoría 2026-12-18: comparación normalizada (espejo del fix RQ) —
+  // filas legacy con residuo float contaban como pendientes para siempre.
   const pendientes = filas.filter(
-    (f) => Number(f.cantidad_atendida ?? 0) < Number(f.cantidad ?? 0)
+    (f) =>
+      redondearCantidad(Number(f.cantidad_atendida ?? 0)) <
+      redondearCantidad(Number(f.cantidad ?? 0))
   ).length
   const algunoAtendido = filas.some((f) => Number(f.cantidad_atendida ?? 0) > 0)
   const estado =
@@ -694,7 +698,7 @@ export async function atenderItemRal(
     .update({
       cantidad_atendida: nuevo,
       usuario_atencion: usuarioNombre || itemPrevio.usuarioAtencion,
-      atendido_en: nuevo >= itemPrevio.cantidad ? new Date().toISOString() : null,
+      atendido_en: nuevo >= redondearCantidad(itemPrevio.cantidad) ? new Date().toISOString() : null,
     })
     .eq('id', itemId)
     .eq('cantidad_atendida', itemPrevio.cantidadAtendida) // guard optimista
@@ -730,7 +734,7 @@ export async function revertirItemRal(itemId: string, cantidad: number): Promise
     .from('ral_items')
     .update({
       cantidad_atendida: nuevo,
-      atendido_en: nuevo >= itemPrevio.cantidad ? itemPrevio.atendidoEn : null,
+      atendido_en: nuevo >= redondearCantidad(itemPrevio.cantidad) ? itemPrevio.atendidoEn : null,
     })
     .eq('id', itemId)
     .eq('cantidad_atendida', itemPrevio.cantidadAtendida)

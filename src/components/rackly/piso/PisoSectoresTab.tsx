@@ -596,7 +596,10 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
     handleSelectColumn(pos.columnaLetra)
     handleClick(pos)
     onTargetConsumido?.() // consumido: limpiar el target en page.tsx
-  }, [posiciones, loading, sectorFilter])
+    // Auditoría 2026-12-18: targetPosicion en deps — si el usuario ya está en
+    // el sector del deep-link, setSectorFilter es no-op y este efecto no se
+    // re-ejecutaba (deep-link «mudo» hasta un realtime).
+  }, [posiciones, loading, sectorFilter, targetPosicion])
 
   // Cargar vista de columna cuando se selecciona una
   const loadColumnDetail = useCallback(async (letra: string) => {
@@ -1891,12 +1894,18 @@ export function PisoSectoresTab({ targetPosicion, onVolverAStock, volverLabel, o
           }
           for (const d of detalles) {
             const meta = metaPorBloque.get(d.bloque_id)
-            if (meta) salidasParaRq.push({ codigo: meta.codigo, cantidad: d.cantidad, unidad: meta.unidad })
-          }
-          // Task 27: la posición de ESTA salida en masa (para el ledger RQ).
-          const ubiPiso = `Piso · ${pd.pos.columnaLetra ? `${pd.pos.columnaLetra}-` : ''}Pos ${pd.pos.posicionNumero}`
-          for (const s of salidasParaRq) {
-            if (!s.ubicacion) { s.ubicacion = ubiPiso; s.origen = 'piso' }
+            // Auditoría 2026-12-18: la ubicación de ESTA salida se etiqueta AL
+            // MOMENTO del push — antes cada tarea concurrente recorría el
+            // arreglo compartido y podía etiquetar con SU ubicación salidas de
+            // otra posición (ledger RQ con trazabilidad cruzada).
+            if (meta)
+              salidasParaRq.push({
+                codigo: meta.codigo,
+                cantidad: d.cantidad,
+                unidad: meta.unidad,
+                ubicacion: `Piso · ${pd.pos.columnaLetra ? `${pd.pos.columnaLetra}-` : ''}Pos ${pd.pos.posicionNumero}`,
+                origen: 'piso',
+              })
           }
         } catch (err: unknown) {
           errorCount++

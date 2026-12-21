@@ -258,6 +258,12 @@ export type FiltrosRecepcion = {
   /** Pestaña: 'guia' lista SOLO guías, 'devolucion' SOLO devoluciones.
    *  Sin valor lista todo (compatibilidad con llamadores existentes). */
   tipoRecepcion?: string
+  /** MEJORA 2026-12-21 (pedido 1.1): rango por FECHA DE DOCUMENTO — acota el
+   *  listado para no recorrer las ~18K filas-artículo del histórico en cada
+   *  carga/polling. YYYY-MM-DD; vacío = sin límite de ese lado. Sale por el
+   *  índice idx_recepcion_tipo_fecha (tipo, fecha DESC, created_at DESC). */
+  desde?: string
+  hasta?: string
   limit?: number
   offset?: number
 }
@@ -277,6 +283,13 @@ export async function listarRecepciones(
   const tipoRecepcion = (filtros.tipoRecepcion ?? '').trim()
   if (tipoRecepcion) q = q.eq('tipo_recepcion', tipoRecepcion)
   if (estado) q = q.eq('estado', estado)
+  // Rango por fecha de documento (misma columna que listarRecepcionesRango):
+  // indexado con idx_recepcion_tipo_fecha — el count 'exact' deja de
+  // recorrer todo el histórico cuando hay fecha.
+  const fDesde = (filtros.desde ?? '').trim()
+  const fHasta = (filtros.hasta ?? '').trim()
+  if (fDesde) q = q.gte('fecha', fDesde)
+  if (fHasta) q = q.lte('fecha', fHasta)
   // Saneado: una coma/paréntesis en el término rompía el filtro .or() de
   // PostgREST y el listado fallaba con "Error al cargar recepciones".
   const b = terminoBusquedaSeguro(busqueda)

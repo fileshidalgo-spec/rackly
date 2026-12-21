@@ -17,7 +17,7 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { hoyLimaISO as hoyISO } from '@/lib/rackly/formato'
+import { hoyLimaISO as hoyISO, ayerLimaISO as ayerISO } from '@/lib/rackly/formato'
 import { useAuth } from '@/hooks/useAuth'
 import { useRegistrosRealtime, type MotivoRealtime } from '@/hooks/useRegistrosRealtime'
 import { puede } from '@/lib/rackly/permisos'
@@ -122,6 +122,7 @@ import {
   Check,
   CheckCircle2,
   Undo2,
+  CalendarDays,
 } from 'lucide-react'
 import { mensajeError, codigoControladoDe, ERR_CANCELADO, ERR_DUPLICADO, ERR_ELIMINAR_BLOQUEADO } from '@/lib/rackly/errores'
 
@@ -176,6 +177,14 @@ export function RecepcionModule() {
   const [loading, setLoading] = useState(false)
   const [busqueda, setBusqueda] = useState('')
   const [estadoFiltro, setEstadoFiltro] = useState('todos')
+  // MEJORA 2026-12-21 (pedido 1.1): rango POR FECHA para no cargar el
+  // histórico completo (~18.6K filas-artículo, hoy 50 de 18544). Sin selección
+  // explícita el listado arranca DESDE UN DÍA ANTERIOR a la fecha actual
+  // (Lima) — fechaDesde se inicializa con ayerLimaISO() y fechaHasta vacío
+  // (= hasta hoy). «Historial completo» quita el límite a propósito.
+  const [verTodoHistorial, setVerTodoHistorial] = useState(false)
+  const [fechaDesde, setFechaDesde] = useState(() => ayerISO())
+  const [fechaHasta, setFechaHasta] = useState('')
   const [offset, setOffset] = useState(0)
   const [saving, setSaving] = useState(false)
   /** R6: id de la guía cuyo cambio de estado está en vuelo (anti-carrera). */
@@ -630,7 +639,7 @@ export function RecepcionModule() {
   // filtrosActivosRef: los filtros COMMITADOS en la última carga (no lo que
   // el usuario esté tecleando a medio buscar) para re-refrescar igual.
   const offsetRef = useRef(0)
-  const filtrosActivosRef = useRef({ busqueda: '', estado: '' })
+  const filtrosActivosRef = useRef({ busqueda: '', estado: '', desde: '', hasta: '' })
 
   // EN VIVO: prueba VISIBLE del auto-refresco. El usuario pidió confirmar
   // que "lo que agrego desde mi celular u otro usuario se vea solo": con la
@@ -648,31 +657,44 @@ export function RecepcionModule() {
     async (
       nuevoOffset: number,
       reemplazar: boolean,
-      filtros?: { busqueda: string; estado: string }
+      filtros?: { busqueda: string; estado: string; desde?: string; hasta?: string }
     ) => {
       const gen = ++cargaGenRef.current
       setLoading(true)
       try {
         const fBusqueda = filtros?.busqueda ?? busqueda
         const fEstado = filtros ? filtros.estado : estadoFiltro === 'todos' ? '' : estadoFiltro
+        const fDesde = (filtros?.desde ?? fechaDesde).trim()
+        const fHasta = (filtros?.hasta ?? fechaHasta).trim()
         // FIX auditoría 2026-10-16: COMMITAR SIEMPRE los filtros efectivos.
         // Antes solo se commitaba cuando `filtros` NO venía: al cambiar el
         // select de estado (ruta CON filtros) el ref conservaba el estado
         // VIEJO y el polling/realtime (cada 8 s) re-fetcheaba con el filtro
         // anterior — el filtro se revertía solo ≤8 s después de aplicarlo.
-        filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado }
+        filtrosActivosRef.current = { busqueda: fBusqueda, estado: fEstado, desde: fDesde, hasta: fHasta }
         // PESTAÑA (seccionRef, no closure): cada listado SOLO trae su tipo —
         // guías ≠ devoluciones de línea (migración tipo_recepcion).
         const { filas: filasNuevas, total: totalNuevo } = await listarRecepciones({
           busqueda: fBusqueda,
           estado: fEstado,
           tipoRecepcion: tipoDeSeccion(seccionRef.current),
+          desde: fDesde,
+          hasta: fHasta,
           limit: PAGE_SIZE,
           offset: nuevoOffset,
         })
         if (gen !== cargaGenRef.current) return // llegó una carga más reciente
         setFilas((prev) => (reemplazar ? filasNuevas : [...prev, ...filasNuevas]))
         setTotal(totalNuevo)
+        // MEJORA 2026-12-21: si una búsqueda por texto da 0 dentro del rango
+        // de fechas, avisar — la guía no «desapareció», está fuera del rango
+        // (el default solo trae lo ingresado desde un día antes de hoy).
+        if (reemplazar && totalNuevo === 0 && (fDesde || fHasta) && fBusqueda.trim()) {
+          toast.info('Sin resultados en el rango de fechas', {
+            description:
+              'La búsqueda no encontró nada entre las fechas del filtro. Amplía el rango o usa «Historial completo».',
+          })
+        }
         offsetRef.current = nuevoOffset
         setOffset(nuevoOffset)
         if (reemplazar) {
@@ -689,7 +711,7 @@ export function RecepcionModule() {
         if (gen === cargaGenRef.current) setLoading(false)
       }
     },
-    [busqueda, estadoFiltro]
+    [busqueda, estadoFiltro, fechaDesde, fechaHasta]
   )
 
   /**
@@ -710,6 +732,8 @@ export function RecepcionModule() {
       void cargar(0, true, {
         busqueda: filtrosActivosRef.current.busqueda,
         estado: filtrosActivosRef.current.estado,
+        desde: filtrosActivosRef.current.desde,
+        hasta: filtrosActivosRef.current.hasta,
       })
     },
     [cargar]
@@ -722,6 +746,8 @@ export function RecepcionModule() {
     void cargar(0, true, {
       busqueda: filtrosActivosRef.current.busqueda,
       estado: filtrosActivosRef.current.estado,
+      desde: filtrosActivosRef.current.desde,
+      hasta: filtrosActivosRef.current.hasta,
     })
   }
 
@@ -734,9 +760,22 @@ export function RecepcionModule() {
     // esté tecleando a medio buscar: antes cambiar el filtro de estado
     // aplicaba también la búsqueda no confirmada (filtro fantasma que el
     // realtime heredaba en los refrescos siguientes).
+    // MEJORA 2026-12-21 (pedido 1.1): este efecto también REACCIONA a las
+    // fechas y al modo historial — el rango se aplica al instante (como el
+    // select de estado) y se commita para polling/realtime. Rango invertido
+    // (desde > hasta) se rechaza con aviso en vez de mostrar una lista vacía
+    // que parece un bug.
     const f = filtrosActivosRef.current
-    cargar(0, true, { busqueda: f.busqueda, estado: estadoFiltro === 'todos' ? '' : estadoFiltro })
-  }, [estadoFiltro])
+    const d = verTodoHistorial ? '' : fechaDesde
+    const h = verTodoHistorial ? '' : fechaHasta
+    if (d && h && d > h) {
+      toast.error('Rango de fechas inválido', {
+        description: 'La fecha DESDE es mayor que HASTA — corrígela para cargar la lista.',
+      })
+      return
+    }
+    cargar(0, true, { busqueda: f.busqueda, estado: estadoFiltro === 'todos' ? '' : estadoFiltro, desde: d, hasta: h })
+  }, [estadoFiltro, fechaDesde, fechaHasta, verTodoHistorial])
 
   // Catálogo en cache para el auto-llenado de descripción/unidad al
   // escribir el código (en el editor de artículos).
@@ -1441,7 +1480,7 @@ export function RecepcionModule() {
       )}
 
       {/* ── Filtros ── */}
-      <div className="flex flex-col sm:flex-row gap-2">
+      <div className="flex flex-col sm:flex-row flex-wrap gap-2">
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <Input
@@ -1465,6 +1504,50 @@ export function RecepcionModule() {
             ))}
           </SelectContent>
         </Select>
+        {/* MEJORA 2026-12-21 (pedido 1.1): rango POR FECHA — sin selección el
+            default es DESDE un día antes de hoy (Lima). Filtra por la columna
+            `fecha` (indexada) para no recorrer las ~18K filas-artículo del
+            histórico en cada carga ni en cada refresco en vivo (8 s). */}
+        {!verTodoHistorial && (
+          <Input
+            type="date"
+            value={fechaDesde}
+            max={fechaHasta || undefined}
+            onChange={(e) => setFechaDesde(e.target.value)}
+            className="w-full sm:w-36"
+            title="Desde (default: un día antes de hoy)"
+            aria-label="Filtrar desde"
+          />
+        )}
+        {!verTodoHistorial && (
+          <Input
+            type="date"
+            value={fechaHasta}
+            min={fechaDesde || undefined}
+            onChange={(e) => setFechaHasta(e.target.value)}
+            className="w-full sm:w-36"
+            title="Hasta (vacío = hasta hoy)"
+            aria-label="Filtrar hasta"
+          />
+        )}
+        <Button
+          variant="outline"
+          onClick={() => {
+            if (!verTodoHistorial) {
+              toast.info('Historial completo', {
+                description:
+                  'Se quita el límite de fecha y se recorre TODO el histórico (18 mil+ filas): puede tardar más. Elige fechas para acotar.',
+              })
+            }
+            setVerTodoHistorial((v) => !v)
+          }}
+          disabled={loading}
+          className="gap-2 whitespace-nowrap"
+          title="Ver TODO el histórico sin límite de fecha"
+        >
+          <CalendarDays className="h-4 w-4" />
+          {verTodoHistorial ? 'Volver a recientes' : 'Historial completo'}
+        </Button>
         <Button variant="outline" onClick={buscar} disabled={loading} className="gap-2">
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
           Buscar

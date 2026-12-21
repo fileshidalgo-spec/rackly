@@ -98,6 +98,19 @@ export function hoyLimaISO(): string {
 }
 
 /**
+ * Fecha de AYER en America/Lima (YYYY-MM-DD) — mismo criterio canónico de
+ * hoyLimaISO. Default del filtro de fecha de Recepción (pedido 1.1
+ * 2026-12-21: sin selección explícita, ver solo lo ingresado desde un día
+ * anterior a la fecha actual).
+ */
+export function ayerLimaISO(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Lima',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date(Date.now() - 24 * 60 * 60 * 1000))
+}
+
+/**
  * Fecha y HORA de un instante SIEMPRE en America/Lima, separadas —
  * desglosable de atenciones por artículo y hoja «Movimiento por artículo»
  * del Excel (el resto del reporte usa fh() con locale del dispositivo;

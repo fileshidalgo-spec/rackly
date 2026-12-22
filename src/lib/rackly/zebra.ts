@@ -120,8 +120,11 @@ export type DatosRotulo = {
 }
 
 /** Encabezado compartido por los rótulos de una recepción.
- *  El formato PERECIBLE de la empresa no lo imprime; se conserva en la
- *  firma de las funciones por compatibilidad con las 2 vías de registro.
+ *  `fecha` y `registradoPor` se imprimen HOY en la banda RECIBIDO del
+ *  formato INSUMOS (pedido 2026-12-22, aprobado con bosquejo): la fecha
+ *  de recepción y QUIÉN LA RECIBIÓ. El resto (nº de documento, empresa
+ *  de origen, placa) sigue sin imprimirse en el ZPL — no está en la
+ *  plantilla de la empresa — solo alimenta la ficha del modal.
  *  `guiaId` (opcional, 2026-10): identidad EXACTA de la guía — alimenta el
  *  QR del rótulo cuando llega vía `qr` (ver construirZPLRotulos). */
 export type EncabezadoRotulo = {
@@ -314,6 +317,29 @@ function fechaCorta(iso: string): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : sanearZPL(iso)
 }
 
+/**
+ * Regla del NOMBRE en la banda RECIBIDO (pedido 2026-12-22, aprobado con
+ * bosquejo): si el nombre excede 22 caracteres se imprime el PRIMER
+ * NOMBRE + INICIALES del resto — «Jefferson Daniel Ramirez Villanueva» →
+ * «Jefferson D. R. V.» — para que la banda mantenga una sola línea
+ * legible. Las iniciales van SIEMPRE en mayúscula: la BD guarda nombres
+ * con caja inconsistente («Katsumi victoria ochoa Bacilio» → «Katsumi
+ * V. O. B.»). Nombres de 22 caracteres o menos van completos. Un nombre
+ * de una sola palabra nunca se recorta (no hay iniciales que ganar: la
+ * fuente del layout se ajusta sola al ancho de la banda).
+ */
+export function nombreCortoRotulo(nombre: string, max = 22): string {
+  const limpio = nombre.replace(/\s+/g, ' ').trim()
+  if (limpio.length <= max) return limpio
+  const palabras = limpio.split(' ')
+  if (palabras.length < 2) return limpio
+  const iniciales = palabras
+    .slice(1)
+    .map((p) => `${p.charAt(0).toUpperCase()}.`)
+    .join(' ')
+  return `${palabras[0]} ${iniciales}`
+}
+
 /** Ancho FÍSICO del rollo (10 cm @203 dpi). Eje que no puede crecer. */
 const ANCHO_FISICO = 800
 
@@ -342,13 +368,14 @@ const DESPLAZ_IMPRESION = 24
  * la banda vieja de 300×240 no alcanza ni de cerca (el símbolo máximo era
  * mag 6 → 2.6 cm). La zona pasa a ser el CUADRANTE superior derecho del
  * lienzo apaisado: X 800..1200 × Y 0..400 (400×400 dots = 5×5 cm), que
- * abarca la banda del código Y la banda de descripción:
+ * abarca las bandas del código, la descripción y RECIBIDO:
  *
  *   ┌───────────────────────────────┬─────────┐ Y 0
  *   │         49310                 │ ▓▓▓▓▓▓▓ │  código 0..240 (texto 0..800)
  *   │                               │ ▓ QR ▓  │
  *   ├───────────────────────────────┤ ▓▓▓▓▓▓▓ │
- *   │  LAMINA TERMOCONTRABLE…       │ ▓ 4cm ▓ │  desc 240..400 (texto 0..800)
+ *   │  LAMINA TERMOCONTRABLE…       │ ▓ 4cm ▓ │  desc 240..336 (texto 0..800)
+ *   │  RECIBIDO: 22/12/2026 · …     │▓▓▓▓▓▓▓▓▓│  recibido 336..400 (0..800)
  *   └───────────────────────────────┴─────────┘ Y 400 ← lote/fechas IGUAL
  *
  * Consecuencias aceptadas (todo lo demás del rótulo NO cambia):
@@ -356,6 +383,10 @@ const DESPLAZ_IMPRESION = 24
  *     em 286 a em 234 para 5 dígitos (sigue siendo la fuente dominante).
  *   · La descripción se centra en 0..800: hasta ~42 chars en 1 renglón y
  *     ~85 en 2 (antes 65/130) — con degradación a fuente 38 si excede.
+ *   · (2026-12-22) la descripción cede su franja inferior (240..336) a la
+ *     banda RECIBIDO: el motor de layout recalcula la zona (sup 249,
+ *     inf 327) — los textos largos del catálogo, limitados por ANCHO,
+ *     conservan la misma fuente; solo las descripciones muy cortas bajan.
  *   · Lote, paleta, F.P/F.V, CANT y UM no se tocan (empiezan en Y ≥ 400).
  */
 const ZONA_QR_LADO = 400
@@ -754,7 +785,8 @@ export function layoutDescripcion(
  *   ┌───────────────────────────────────────────────┬──────────┐ Y 0
  *   │                    49310                      │ ▓▓ QR ▓▓ │  código 0..240
  *   ├───────────────────────────────────────────────┤ ▓ 4×4 ▓  │
- *   │   LAMINA TERMOCONTRABLE 380 MM X 50 µ         │ ▓ (cm) ▓ │  desc 240..400
+ *   │   LAMINA TERMOCONTRABLE 380 MM X 50 µ         │ ▓ (cm) ▓ │  desc 240..336
+ *   │  RECIBIDO: 22/12/2026 · Jefferson D. R. V.    │▓▓▓▓▓▓▓▓▓▓│  recibido 336..400
  *   ├────────────┬───────────────────────────────────────────────┤
  *   │   LOTE:    │              0 8 6 9 0 5 1 0 1 7              │  lote 400..545
  *   ├─────┬──────┴────────┬───────┬────────────────────┬─────────┤ 545
@@ -764,17 +796,22 @@ export function layoutDescripcion(
  *     X: 0  170            420     540                1060    1200
  *
  * (Task 28: con QR de guía el símbolo ocupa el cuadrante 800..1200 ×
- * 0..400 — 4 × 4 cm — y las bandas de código/descripción se acortan a
- * 0..800; el diagrama muestra el caso CON QR. Sin QR todo vuelve a los
- * 1200 de ancho.)
+ * 0..400 — 4 × 4 cm — y las bandas de código/descripción/RECIBIDO se
+ * acortan a 0..800; el diagrama muestra el caso CON QR. Sin QR todo
+ * vuelve a los 1200 de ancho.)
  *
  * FIDELIDAD al formato de la empresa:
  *   · SIN código de barras (el original es solo texto) — PERO con QR de
  *     guía a la DERECHA del límite (2026-10, foto del usuario "AQUÍ VA
  *     QR", para el lector de Tránsito) y el código de artículo agrandado
  *     a la izquierda del límite.
- *   · SIN guía/placa/proveedor/fecha de recepción (no están en la plantilla;
- *     `encabezado` queda en la firma por compatibilidad, no se imprime).
+ *   · Banda RECIBIDO (pedido 2026-12-22, aprobado con bosquejo): la
+ *     fecha de recepción y QUIÉN LA RECIBIÓ — datos que hoy ya llegan al
+ *     diálogo de impresión (encabezado.fecha / encabezado.registradoPor,
+ *     mostrados en pantalla como "Fecha:" y "Registró:") — se imprimen
+ *     en la franja Y 336..400 entre la descripción y el lote. El Nº de
+ *     guía, la placa y el proveedor siguen sin imprimirse (no están en
+ *     la plantilla de la empresa).
  *   · Todas las cajas con borde, textos centrados, "negrita" simulada
  *     (doble pasada a 2 dots en el flujo) en código, lote y cantidad.
  *   · Campos vacíos (lote/fechas) salen en blanco, como en la plantilla.
@@ -806,11 +843,26 @@ export function construirZPLRotulo(
   const fProd = datos.fechaProduccion ? fechaCorta(datos.fechaProduccion) : ''
   const fVenc = datos.fechaVencimiento ? fechaCorta(datos.fechaVencimiento) : ''
 
+  // ── Banda RECIBIDO (pedido 2026-12-22, aprobado con bosquejo) ──
+  // Fecha de recepción del registro (encabezado.fecha — ISO de la BD →
+  // dd/mm/aaaa; si ya viene formateada, fechaCorta la devuelve tal cual)
+  // + QUIÉN LA RECIBIÓ (encabezado.registradoPor = usuario_nombre del
+  // registro — el mismo dato que la ficha muestra como "Registró:" —
+  // con la regla «primer nombre + iniciales» si excede 22 caracteres,
+  // ver nombreCortoRotulo). El separador ' · ' ya se usa en producción
+  // en la banda META del formato REP (mismo font 0 + ^CI28). Falta de
+  // datos ⇒ texto parcial o banda vacía (como LOTE/F.P/F.V vacíos).
+  const fRecep = encabezado.fecha ? fechaCorta(encabezado.fecha) : ''
+  const quienRecibio = encabezado.registradoPor
+    ? nombreCortoRotulo(sanearZPL(encabezado.registradoPor))
+    : ''
+  const recibido = [fRecep ? `RECIBIDO: ${fRecep}` : '', quienRecibio].filter(Boolean).join(' · ')
+
   // ── Geometría ──
   // Tira física: 800 (ancho, 10 cm) × 1200 (avance, 15 cm) dots @203dpi.
   // Diseño APaisado 1200 × 800 girado 90° horario (ver diagrama arriba).
-  // Bandas visuales (Y): código 0-240 · descripción 240-400 ·
-  //   lote 400-545 · inferior 545-792 (fechas 2 filas de 123).
+  // Bandas visuales (Y): código 0-240 · descripción 240-336 ·
+  //   RECIBIDO 336-400 · lote 400-545 · inferior 545-792 (fechas 2 filas de 123).
   // Columnas visuales del bloque inferior (X): F.P/F.V 0-170 ·
   //   fechas 170-420 · CANT: 420-540 · cantidad 540-1060 · UM 1060-1200.
   // CON ^LH24,0: origen de impresión corrido 3 mm (ver DESPLAZ_IMPRESION).
@@ -844,7 +896,7 @@ export function construirZPLRotulo(
   lineas.push(cajaApaisada(0, 0, payloadQR ? X_ZONA_QR : 1200, 240, 3))
   if (payloadQR) {
     // Línea separadora: límite IZQUIERDO de la zona QR, de arriba (Y 0)
-    // hasta el fin de la zona (Y 400) — cruza código Y descripción.
+    // hasta el fin de la zona (Y 400) — cruza código, descripción y RECIBIDO.
     lineas.push(cajaApaisada(X_ZONA_QR, 0, X_ZONA_QR + 3, ZONA_QR_LADO, 2))
     lineas.push(campoQR(payloadQR))
   }
@@ -859,22 +911,64 @@ export function construirZPLRotulo(
     lineas.push(...campoApaisado(xTexto, y, alto, Math.round(alto * 0.6), codigo, { fbAncho: anchoTexto, negrita: true }))
   }
 
-  // ── 2) DESCRIPCIÓN — banda visual Y 240..400 (layout determinista, Task 30) ──
+  // ── 2) DESCRIPCIÓN — banda visual Y 240..336 (layout determinista, Task 30) ──
   // Centrada en su recuadro (debajo del código), tipografía natural legible
   // y LO MÁS GRANDE posible sin tocar las líneas: 1-3 renglones (el layout
   // que llene el recuadro con la mayor fuente), cada renglón como campo
   // propio con ^FB de UNA línea
   // (el multilínea rotado apila hacia arriba y cruzaba el recuadro) y la
   // TINTA centrada y LLENANDO el recuadro (regla de llenado Task 31).
-  lineas.push(cajaApaisada(0, 240, payloadQR ? X_ZONA_QR : 1200, 400, 3))
+  // (2026-12-22: la banda cede su franja inferior — 64 dots — a RECIBIDO;
+  // el motor recalcula la zona y los textos largos del catálogo, limitados
+  // por ANCHO, conservan la misma fuente que antes.)
+  // Ancho de las bandas izquierda (descripción y RECIBIDO): 0..800 con QR
+  // de guía (la separadora sigue hasta Y 400) y 0..1200 sin él.
+  const anchoIzqQr = payloadQR ? X_ZONA_QR : 1200
+  lineas.push(cajaApaisada(0, 240, anchoIzqQr, 336, 3))
   if (descripcion) {
-    const anchoLinea = payloadQR ? X_ZONA_QR - 48 : 1152
-    const layout = layoutDescripcion(descripcion, anchoLinea)
+    const anchoLinea = anchoIzqQr - 48
+    const layout = layoutDescripcion(descripcion, anchoLinea, { sup: 249, inf: 327 })
     if (layout) {
       layout.lineas.forEach((linea, k) => {
         const yk = layout.y1 + k * layout.paso
         lineas.push(...campoApaisado(24, yk, layout.em, layout.w, linea, { fbAncho: anchoLinea }))
       })
+    }
+  }
+
+  // ── 2b) RECIBIDO — banda visual Y 336..400 (nueva, pedido 2026-12-22) ──
+  // «RECIBIDO: dd/mm/aaaa · Nombre» centrado en su caja. Difiere a
+  // PROPÓSITO del motor de la descripción: en una banda tan baja (46
+  // dots útiles) la regla de llenado del Task 31 siempre preferiría
+  // partir en 2 renglones chicos (em ~24, con el separador colgando)
+  // antes que una línea a media banda — aquí manda la LEGIBILIDAD: 1
+  // renglón con la mayor fuente que quepa por ANCHO (misma ley de avance
+  // del motor: span ≈ 0.55×w×chars, w = 0.85×em) y tinta centrada en la
+  // banda. Red de seguridad: un texto irremediablemente largo (no ocurre
+  // con la regla de iniciales: tope ~45 chars) cae al motor completo
+  // (2-3 renglones) antes que desbordar el recuadro. Sin datos la caja
+  // queda en blanco, igual que LOTE/F.P/F.V vacíos — nunca tinta inventada.
+  lineas.push(cajaApaisada(0, 336, anchoIzqQr, 400, 3))
+  if (recibido) {
+    const anchoLinea = anchoIzqQr - 48
+    const utilAncho = anchoLinea - 24
+    const fondoRec = /[a-zµ,;Q]/.test(recibido) ? DESC_FONDO : DESC_BASE
+    const emAnchoRec = Math.floor(utilAncho / (DESC_AVANCE * DESC_RATIO_W * recibido.length))
+    const emAltoRec = Math.floor((391 - 345) / (DESC_CAP + fondoRec))
+    const emRec = Math.min(emAnchoRec, emAltoRec)
+    if (emRec >= DESC_EM_MIN) {
+      const yRec = Math.round((336 + 400) / 2 - ((DESC_CAP + fondoRec) * emRec) / 2)
+      lineas.push(
+        ...campoApaisado(24, yRec, emRec, Math.round(emRec * DESC_RATIO_W), recibido, { fbAncho: anchoLinea })
+      )
+    } else {
+      const layout = layoutDescripcion(recibido, anchoLinea, { sup: 345, inf: 391 })
+      if (layout) {
+        layout.lineas.forEach((linea, k) => {
+          const yk = layout.y1 + k * layout.paso
+          lineas.push(...campoApaisado(24, yk, layout.em, layout.w, linea, { fbAncho: anchoLinea }))
+        })
+      }
     }
   }
 

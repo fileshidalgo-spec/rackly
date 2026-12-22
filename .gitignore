@@ -1,63 +1,160 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# dependencies
-node_modules
-/.pnp
-.pnp.*
-.yarn/*
 !.yarn/patches
 !.yarn/plugins
 !.yarn/releases
 !.yarn/versions
-
-# testing
-/coverage
-
-# next.js
-/.next/
-/out/
-
-# production
-/build
-
-# misc
-.DS_Store
-*.pem
-
-# sello de versión (auto-generado por scripts/gen_version.mjs en prebuild)
-/public/version.json
 # NOTA (M-3): version-sello.ts SÍ se compromete como stub para que tsc
-# funcione en frío; el prebuild lo sobrescribe con el sello real.
-
+# Old project reference
+# SECRETOS — jamás al repo (protección push de GitHub los bloqueó 2026-12-22)
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# Skills directory
 # debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-
+# dependencies
 # env files (can opt-in for committing if needed)
-.env*
-
-# vercel
-.vercel
-
-
+# funcione en frío; el prebuild lo sobrescribe con el sello real.
+# misc
+# next.js
+# production
+# sello de versión (auto-generado por scripts/gen_version.mjs en prebuild)
+# testing
 # typescript
-*.tsbuildinfo
-next-env.d.ts
-local-*
-.claude
-.z-ai-config
+# vercel
 *.log
+*.pem
+*.pyc
+*.tsbuildinfo
+.DS_Store
+.claude
+.env*
+.pnp.*
+.pnpm-debug.log*
+.vercel
+.yarn/*
+.z-ai-config
+/.next/
+/.pnp
+/build
+/coverage
+/out/
+/public/version.json
+/skills/
+__pycache__/
+cuadraje/
 dev.log
 dev.out.log
-test
+local-*
+next-env.d.ts
+node_modules
+npm-debug.log*
 prompt
-
-server.log
-# Skills directory
-/skills/
-# Old project reference
-cuadraje/
-spa.traineddata
 scripts/.testbuild/
+scripts/anon_key.json
+scripts/aplicar_migracion_editar_lote.py
+scripts/aplicar_rq_sobreatencion.py
+scripts/aplicar_transito_sin_lote.sh
+scripts/apply_migracion.py
+scripts/apply_piso_lote.py
+scripts/apply_piso_rpc_migration.py
+scripts/apply_recepcion_foto.py
+scripts/apply_rls_fix.py
+scripts/audit15_db_check.py
+scripts/audit15_policies_check.py
+scripts/audit15_sql_fase1.py
+scripts/audit15_sql_fase2.py
+scripts/audit_db_15.sh
+scripts/audit_db_fase1.py
+scripts/audit_full_20261110.py
+scripts/audit_modulos_bd.py
+scripts/audit_security_inventory.py
+scripts/audit_stock_cero.py
+scripts/ci_monitor.py
+scripts/ci_monitor_qr.py
+scripts/cleanup_huerfanas.py
+scripts/consultar_rpc_kardex.py
+scripts/consultar_rpc_rq.py
+scripts/consultar_rpcs_transito.py
+scripts/credenciales.env
+scripts/db_check_integrity.py
+scripts/db_check_policies_deps.py
+scripts/db_check_rls.py
+scripts/db_check_rpc.py
+scripts/db_check_secdef.py
+scripts/db_get_fn_source.py
+scripts/db_sample_stock.py
+scripts/debug_detalle3.py
+scripts/debug_detalle4.py
+scripts/debug_detalle_posicion.py
+scripts/deploy_guia_id.py
+scripts/devoluciones_schema_check.py
+scripts/e2e_editar_lote_piso.py
+scripts/e2e_editar_lote_racks.py
+scripts/e2e_rpc_salida_prod.py
+scripts/fase1_migrar_y_probar.py
+scripts/fefo_rpc_fix.py
+scripts/fetch_fdefs.py
+scripts/fetch_transito_rpc.sh
+scripts/fix_detalle_posicion.py
+scripts/fix_rpc_venc_guard.py
+scripts/fix_traslado_uuid.py
+scripts/gen_migration_sin_defaults.py
+scripts/git-cred-helper.sh
+scripts/harden_rls.py
+scripts/hardening_db_fase2.py
+scripts/medir_paletas_recepcion.py
+scripts/medir_transito_actual.py
+scripts/mg_query.py
+scripts/migrar_modulos.py
+scripts/piso_bloques_divergentes.py
+scripts/piso_diagnostico.py
+scripts/piso_rpc_grid.py
+scripts/probe_piso_schema.py
+scripts/probe_prod_v2.py
+scripts/probe_transito_db.py
+scripts/qa_buscar_stock.py
+scripts/qa_buscar_stock_piso.py
+scripts/qa_limpiar.py
+scripts/qa_preparar_rq.py
+scripts/rebalanceo_lotes.py
+scripts/rollback_rls.py
+scripts/rq_audit2.py
+scripts/rq_ddl.py
+scripts/sb_config.py
+scripts/sb_mapi.py
+scripts/sb_query.py
+scripts/sb_sql.mjs
+scripts/sincronizar_fila_fantasma.py
+scripts/smoke_b2.py
+scripts/smoke_final.py
+scripts/smoke_piso_lote.py
+scripts/smoke_prod_v2.py
+scripts/smoke_traslado_ubicacion.py
+scripts/task13_aplicar_migracion.py
+scripts/task13_rq_linea_esquema.py
+scripts/task14_auditoria_todos.py
+scripts/task15_aplicar_limpieza.py
+scripts/task15_auditoria_bloques.py
+scripts/task15b_huerfanos.py
+scripts/task15c_rls_constraints.py
+scripts/task15d_auditoria_profunda.py
+scripts/task16_auditoria_bd.py
+scripts/task17_aplicar.py
+scripts/task17_deepdive.py
+scripts/task17_invariantes.py
+scripts/task17_rpc_defs.py
+scripts/task18_aplicar_fix.py
+scripts/task18_scan_negativos.py
+scripts/task18_scan_negativos2.py
+scripts/task18_scan_negativos3.py
+scripts/task24_diag_sql.py
+scripts/transito_diag.py
+scripts/transito_e2e_rpc.py
+scripts/update_gh_secret.py
+scripts/verifica_accesos.py
+scripts/verifica_tabla_recepcion.py
+scripts/verify_fix_residuos.py
+scripts/verify_task16_db.py
+server.log
+spa.traineddata
+test
+yarn-debug.log*
+yarn-error.log*

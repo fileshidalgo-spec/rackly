@@ -5,6 +5,7 @@ import {
   fetchOcupacionCeldas,
   fetchOcupacionCeldasV2,
   fetchMovimientos,
+  fetchSaldosLote,
   stockEnUbicacion,
   type Movimiento,
   type StockEnUbicacion,
@@ -31,7 +32,10 @@ import {
   prefillDesdeRotulo,
   validarCantidadRotulo,
   etiquetaPosicionRack,
+  evaluarDuplicadoQR,
   type RotuloIngreso,
+  type DatosPrefillIngreso,
+  type AlertaDuplicadoQR,
 } from '@/lib/rackly/ingreso-qr'
 import { parsearPayloadQR } from '@/lib/rackly/qr-rotulo'
 import { fusionarIncEnCeldas, fetchIncPorUbicacionConReintento } from '@/lib/rackly/mapa-inc'
@@ -45,6 +49,7 @@ import { calcularTurno } from '@/lib/rackly/turno'
 import { useAuth } from '@/hooks/useAuth'
 import { requiereProveedor, proveedoresDe, extractError, isInsufficientStockError, isExpired, isExpiringSoon, impactoStock } from '@/lib/utils'
 import { CatalogoSearchInput } from './CatalogoSearchInput'
+import { AlertaYaPosicionado } from './AlertaYaPosicionado'
 import {
   Select,
   SelectContent,
@@ -251,6 +256,18 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
   // un reintento del MISMO ingreso reusa el MISMO uuid — si la RPC aplicó pero
   // el cliente falló, el reintento devuelve duplicado:true en vez de duplicar.
   const ingUuidsRef = useRef<Record<string, string>>({})
+
+  // ── Alerta «YA POSICIONADO» (2026-12-22, pedido del usuario): escaneo
+  // cuyo QR ya tiene ingreso activo SIN salida en otra ubicación → modal
+  // de transferencia ANTES de llenar el formulario. ──
+  const [alertaDup, setAlertaDup] = useState<AlertaDuplicadoQR | null>(null)
+  const [dupBusy, setDupBusy] = useState(false)
+  // El escaneo queda EN PAUSA hasta la decisión del modal: rótulo + prefill
+  // esperan aquí (el modal es presentación pura, sin lógica).
+  const pendienteDupRef = useRef<{ rotulo: RotuloIngreso; pf: DatosPrefillIngreso } | null>(null)
+  // Espejo en ref para que resolverRotulo ignore escaneos nuevos mientras
+  // el modal está abierto (el estado useState llegaría stale al callback).
+  const alertaAbiertaRef = useRef(false)
 
   // ── Salida state ──
   const [salidaIdx, setSalidaIdx] = useState(0)
@@ -605,6 +622,7 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
   const resolviendoRotuloRef = useRef(false)
   const resolverRotulo = async (texto: string) => {
     if (resolviendoRotuloRef.current) return
+    if (alertaAbiertaRef.current) return // modal «ya posicionado» abierto: ignora escaneos
     const p = parsearPayloadQR(texto)
     if (!p) {
       toast.error('El QR no es un rótulo de Rackly', { description: texto.slice(0, 60) })
@@ -628,43 +646,153 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
       }
       const rotulo = rotuloDesdeFila(fila)
       const pf = prefillDesdeRotulo(rotulo)
-      setIngCodigo(pf.codigo)
-      setIngDescripcion(pf.descripcion)
-      setIngUn(pf.un)
-      setIngCantidad(pf.cantidad)
-      setIngLote(pf.lote); setIngSinLote(pf.sinLote)
-      setIngFVenc(pf.fVenc); setIngSinFecha(pf.sinFecha)
-      // Proveedor: solo si la descripción lo exige y el proveedor del rótulo
-      // es una opción válida de SU lista (etiquetas → Resistplast/Fibraprint/
-      // Otros; film → PROVEEDORES_FILM — proveedoresDe, auditoría 2026-11-26:
-      // antes whitlisteaba solo film y descartaba el proveedor de etiquetas
-      // que Recepción ya imprime en el rótulo).
-      if (requiereProveedor(pf.descripcion)) {
-        const prov = rotulo.proveedor.trim()
-        setIngProveedor((proveedoresDe(pf.descripcion) as readonly string[]).includes(prov) ? prov : '')
-      } else {
-        setIngProveedor('')
+      // ── ALERTA «YA POSICIONADO» (2026-12-22, pedido del usuario) ──
+      // Si el PROPIO QR tiene un ingreso activo SIN salida en OTRA ubicación,
+      // se consulta ANTES de llenar el formulario: transferir (salida allá +
+      // ingreso aquí), cancelar, o registrar igualmente (duplicado consciente).
+      // Solo en modo INGRESO — la devolución no reproduce el duplicado.
+      if (ingTipo === 'ingreso' && detail) {
+        try {
+          const saldos = await fetchSaldosLote(rotulo.codigo, rotulo.lote)
+          const alerta = evaluarDuplicadoQR(fila.envios ?? [], saldos, detail)
+          if (alerta) {
+            pendienteDupRef.current = { rotulo, pf }
+            alertaAbiertaRef.current = true
+            setAlertaDup(alerta)
+            return // espera la decisión del modal (transferir / cancelar / igual)
+          }
+        } catch (err) {
+          // Fail-open documentado: la verificación es una MEJORA, no un
+          // candado — si la consulta falla el ingreso continúa sin alerta
+          // (el anti-sobreenvío de la RPC atómica sigue protegiendo cantidades).
+          console.warn('[Ocupacion] verificación «ya posicionado» falló — continúa sin alerta:', err)
+        }
       }
-      setIngRotulo(rotulo)
-      // Uuid de idempotencia desde YA (reusado por reintentos del mismo ingreso).
-      if (!ingUuidsRef.current[rotulo.recepcionId]) {
-        ingUuidsRef.current[rotulo.recepcionId] = nuevoUuid()
-      }
-      if (rotulo.yaTransferido) {
-        toast.warning(`${rotulo.codigo}: ya está transferido completo`, {
-          description: 'Se registrará como ingreso genérico (sin marca de Tránsito). Verifica que sea mercadería distinta.',
-        })
-      } else {
-        toast.success(`${rotulo.codigo} — ${pf.cantidad} ${pf.un}`, {
-          description: `Guía ${rotulo.numeroDocumento || 'sin número'}${rotulo.nPaleta != null ? ` · Paleta ${rotulo.nPaleta}` : ''}. Al registrar: ingreso en ESTA posición + marca en Tránsito (atómico).`,
-        })
-      }
-      setLectorAbierto(false)
+      aplicarPrefillRotulo(rotulo, pf)
     } catch (err: unknown) {
       toast.error('No se pudo leer el rótulo', { description: mensajeError(err) })
     } finally {
       setEscaneandoRotulo(false)
       resolviendoRotuloRef.current = false
+    }
+  }
+
+  /** Prefill + avisos del formulario de ingreso desde un rótulo escaneado.
+   *  Compartido por la vía directa y por las salidas del modal «ya
+   *  posicionado» (una sola secuencia de setters — sin duplicación). */
+  function aplicarPrefillRotulo(rotulo: RotuloIngreso, pf: DatosPrefillIngreso) {
+    setIngCodigo(pf.codigo)
+    setIngDescripcion(pf.descripcion)
+    setIngUn(pf.un)
+    setIngCantidad(pf.cantidad)
+    setIngLote(pf.lote); setIngSinLote(pf.sinLote)
+    setIngFVenc(pf.fVenc); setIngSinFecha(pf.sinFecha)
+    // Proveedor: solo si la descripción lo exige y el proveedor del rótulo
+    // es una opción válida de SU lista (etiquetas → Resistplast/Fibraprint/
+    // Otros; film → PROVEEDORES_FILM — proveedoresDe, auditoría 2026-11-26).
+    if (requiereProveedor(pf.descripcion)) {
+      const prov = rotulo.proveedor.trim()
+      setIngProveedor((proveedoresDe(pf.descripcion) as readonly string[]).includes(prov) ? prov : '')
+    } else {
+      setIngProveedor('')
+    }
+    setIngRotulo(rotulo)
+    // Uuid de idempotencia desde YA (reusado por reintentos del mismo ingreso).
+    if (!ingUuidsRef.current[rotulo.recepcionId]) {
+      ingUuidsRef.current[rotulo.recepcionId] = nuevoUuid()
+    }
+    if (rotulo.yaTransferido) {
+      toast.warning(`${rotulo.codigo}: ya está transferido completo`, {
+        description: 'Se registrará como ingreso genérico (sin marca de Tránsito). Verifica que sea mercadería distinta.',
+      })
+    } else {
+      toast.success(`${rotulo.codigo} — ${pf.cantidad} ${pf.un}`, {
+        description: `Guía ${rotulo.numeroDocumento || 'sin número'}${rotulo.nPaleta != null ? ` · Paleta ${rotulo.nPaleta}` : ''}. Al registrar: ingreso en ESTA posición + marca en Tránsito (atómico).`,
+      })
+    }
+    setLectorAbierto(false)
+  }
+
+  // ── Acciones del modal «YA POSICIONADO» (2026-12-22) ──
+  // Transferir = registrar la SALIDA en cada ubicación origen del PROPIO
+  // rótulo (cantidad capada por el saldo real: nunca resta stock de otros
+  // palets) vía addMovimiento — la MISMA RPC atómica del módulo — y seguir
+  // con el prefill normal: el ingreso AQUÍ se completa al pulsar Registrar.
+  // Salida con uuid DETERMINISTA por (recepcionId, origen) → reintentos
+  // idempotentes (checkExistingByUuidSync descarta dobles).
+  async function transferirDuplicadoQR() {
+    const pend = pendienteDupRef.current
+    const alerta = alertaDup
+    if (!pend || !alerta || !detail || !perfil) return
+    setDupBusy(true)
+    try {
+      const partes: string[] = []
+      let trasladado = 0
+      for (const o of alerta.origenes) {
+        const cant = o.cantidadTransferir
+        if (!(cant > 0)) continue
+        await addMovimiento(
+          {
+            tipo: 'salida',
+            bloque: o.coords.bloque,
+            torre: o.coords.torre,
+            piso: o.coords.piso,
+            posicion: o.coords.posicion,
+            codigo: pend.rotulo.codigo,
+            descripcion: pend.rotulo.descripcion,
+            un: pend.rotulo.unidadMedida,
+            cantidad: cant,
+            fVencimiento: '',
+            turno: calcularTurno(),
+            usuarioId: perfil.id,
+            usuarioNombre: perfil.nombre,
+            usuarioCorreo: perfil.correo,
+            lote: pend.rotulo.lote || undefined,
+          },
+          `${pend.rotulo.recepcionId}|TRASLADO|${o.coords.bloque}-${o.coords.torre}-${o.coords.piso}-${o.coords.posicion}`,
+          { refetch: false }
+        )
+        trasladado += cant
+        partes.push(`${o.etiqueta} (−${cant.toLocaleString('es-PE')})`)
+      }
+      setAlertaDup(null)
+      alertaAbiertaRef.current = false
+      pendienteDupRef.current = null
+      if (trasladado > 0) {
+        toast.success('Traslado registrado', {
+          description: `Salida en ${partes.join(' + ')}. Completa el ingreso en esta posición (Registrar).`,
+        })
+        refreshData() // el mapa descuenta el saldo del origen
+      } else {
+        toast.info('No había saldo que trasladar — continúa con el ingreso normal.')
+      }
+      aplicarPrefillRotulo(pend.rotulo, pend.pf)
+    } catch (err: unknown) {
+      // El modal QUEDA abierto: reintentar (idempotente) o cancelar. Sin
+      // salida registrada NO se procede con el ingreso por esta vía.
+      toast.error('No se pudo registrar la salida en la ubicación anterior', { description: mensajeError(err) })
+    } finally {
+      setDupBusy(false)
+    }
+  }
+
+  function cancelarDuplicadoQR() {
+    setAlertaDup(null)
+    alertaAbiertaRef.current = false
+    pendienteDupRef.current = null
+    setLectorAbierto(false)
+  }
+
+  function registrarIgualDuplicadoQR() {
+    const pend = pendienteDupRef.current
+    setAlertaDup(null)
+    alertaAbiertaRef.current = false
+    pendienteDupRef.current = null
+    if (pend) {
+      aplicarPrefillRotulo(pend.rotulo, pend.pf)
+      toast.warning('Registrando con duplicado', {
+        description: 'El stock quedará en ambas ubicaciones hasta que se registre la salida del origen.',
+      })
     }
   }
 
@@ -2587,6 +2715,23 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
         onOpenChange={(o) => { if (!o) setEditLoteTarget(null) }}
         onGuardar={doEditarLoteRacks}
       />
+
+      {/* ── Alerta «YA POSICIONADO» (2026-12-22): el QR escaneado tiene un
+          ingreso activo sin salida en otra ubicación → ¿transferir? ── */}
+      {alertaDup && pendienteDupRef.current && (
+        <AlertaYaPosicionado
+          alerta={alertaDup}
+          codigo={pendienteDupRef.current.rotulo.codigo}
+          lote={pendienteDupRef.current.rotulo.lote}
+          descripcion={pendienteDupRef.current.rotulo.descripcion}
+          un={pendienteDupRef.current.rotulo.unidadMedida}
+          destinoEtiqueta={detail ? etiquetaPosicionRack(detail) : ''}
+          busy={dupBusy}
+          onTransferir={() => void transferirDuplicadoQR()}
+          onCancelar={cancelarDuplicadoQR}
+          onRegistrarIgual={registrarIgualDuplicadoQR}
+        />
+      )}
 
       {/* ── Escáner de rótulos para el ingreso por QR (Racks > Ocupación) ──
           Componente compartido de Tránsito: cámara (BarcodeDetector/jsQR) +

@@ -8,6 +8,7 @@ import { exigirBorradas } from '@/lib/rackly/eliminacion-honesta'
 import { ERR_ELIMINAR_BLOQUEADO, errorControlado } from '@/lib/rackly/errores'
 import { normalizarCodigoInc } from '@/lib/rackly/inc-norm'
 import { aNumero } from '@/lib/rackly/formato'
+import { saldosLotePorUbicacion, type SaldoLoteUbicacion } from '@/lib/rackly/ingreso-qr'
 
 export type Turno = typeof TURNO_DIA | typeof TURNO_NOCHE
 export type TipoMovimiento = 'ingreso' | 'salida' | 'devolucion' | 'traslado'
@@ -229,6 +230,17 @@ export async function fetchMovimientosByCodigo(codigo: string): Promise<Movimien
     from += BATCH
   }
   return all.map(fromRow)
+}
+
+/** ── ALERTA «YA POSICIONADO» (2026-12-22, pedido del usuario) ──
+ *  Solo el wrapper de IO vive aquí (SELECT de movimientos ya cubierto por
+ *  la política RLS «Authenticated select movimientos»); el cálculo de
+ *  saldos y las reglas de detección viven en ingreso-qr.ts (módulo PURO,
+ *  testeable sin red). Sin RPC nueva ni cambios de esquema. */
+
+/** Saldos activos por ubicación para un código+lote (SELECT directo). */
+export async function fetchSaldosLote(codigo: string, lote: string): Promise<SaldoLoteUbicacion[]> {
+  return saldosLotePorUbicacion(await fetchMovimientosByCodigo(codigo), lote)
 }
 
 /** Fallback: insert directo cuando la RPC no existe en Supabase */

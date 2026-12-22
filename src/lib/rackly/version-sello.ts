@@ -1,4 +1,4 @@
 // AUTO-GENERADO por scripts/gen_version.mjs (prebuild) — NO editar a mano.
 /** Sello del build: se compara con public/version.json para avisar
  *  al usuario cuando su pestaña quedó en una versión anterior. */
-export const SELLO_VERSION = '202612222025-99c30b5'
+export const SELLO_VERSION = '202612222126-fd4fd97'

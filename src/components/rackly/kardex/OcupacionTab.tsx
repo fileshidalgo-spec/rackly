@@ -661,6 +661,12 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
           const saldos = await fetchSaldosLote(rotulo.codigo, rotulo.lote)
           const alerta = evaluarDuplicadoQR(fila.envios ?? [], saldos, detail)
           if (alerta) {
+            // La decisión del modal es lo único en pantalla: la cámara se
+            // cierra — antes quedaba viva detrás del modal y el operario
+            // tenía que cerrarla para ver la alerta (reporte 2026-12-22).
+            // Cancelar ya cerraba el lector; ahora las tres salidas parten
+            // del mismo estado limpio.
+            setLectorAbierto(false)
             pendienteDupRef.current = { rotulo, pf, nonce: nuevoNonceSesion() }
             alertaAbiertaRef.current = true
             setAlertaDup(alerta)

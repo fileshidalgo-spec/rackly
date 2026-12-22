@@ -12,6 +12,7 @@
  * desde OcupacionTab — este componente es SOLO presentación.
  */
 import { AlertTriangle, ArrowDown, Loader2, ScanLine, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
 
 import type { AlertaDuplicadoQR } from '@/lib/rackly/ingreso-qr'
 
@@ -47,7 +48,15 @@ export function AlertaYaPosicionado({
   const principal = alerta.origenes[0]
   const otras = alerta.origenes.slice(1)
 
-  return (
+  // PORTAL a document.body (reporte 2026-12-22): montado inline, la alerta
+  // quedaba atrapada en el contexto de apilamiento de sus ancestros (CardContent
+  // con transition/escala) y los Dialog de Radix — cámara LectorQR incluida —
+  // la tapaban aunque su z-[70] fuera mayor: el operario tenía que cerrar las
+  // ventanas de encima antes de verla. Desde el body compite en el contexto
+  // raíz y su z-[70] supera el z-50 de los portales de Radix, sea cual sea el
+  // orden de montaje o los transforms de los ancestros.
+  if (typeof document === 'undefined') return null
+  return createPortal(
     <div
       className="fixed inset-0 z-[70] flex items-start sm:items-center justify-center overflow-y-auto bg-black/70 backdrop-blur-sm p-3 sm:p-6"
       role="alertdialog"
@@ -150,6 +159,7 @@ export function AlertaYaPosicionado({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

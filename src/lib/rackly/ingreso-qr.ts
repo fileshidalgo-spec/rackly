@@ -316,3 +316,19 @@ export function evaluarDuplicadoQR(
   const contexto = activas.filter(s => !usadas.has(claveDe(s))).slice(0, 6)
   return { origenes, contexto }
 }
+
+/**
+ * NONCE de sesión de alerta (auditoría 2026-12-22): cada detección «YA
+ * POSICIONADO» genera un nonce propio que entra en el uuid_sync de la salida
+ * del traslado. Los reintentos del MISMO modal reusan el nonce (siguen siendo
+ * idempotentes vía checkExistingByUuidSync) y cada NUEVA detección produce un
+ * uuid distinto: un segundo traslado legítimo desde el mismo origen ya no
+ * colisiona con el uuid consumido por el primero (antes la salida se saltaba
+ * en silencio y el stock quedaba contado en dos lados).
+ */
+export function nuevoNonceSesion(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}

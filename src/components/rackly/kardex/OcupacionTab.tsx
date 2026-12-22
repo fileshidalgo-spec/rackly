@@ -33,6 +33,7 @@ import {
   validarCantidadRotulo,
   etiquetaPosicionRack,
   evaluarDuplicadoQR,
+  nuevoNonceSesion,
   type RotuloIngreso,
   type DatosPrefillIngreso,
   type AlertaDuplicadoQR,
@@ -264,7 +265,11 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
   const [dupBusy, setDupBusy] = useState(false)
   // El escaneo queda EN PAUSA hasta la decisión del modal: rótulo + prefill
   // esperan aquí (el modal es presentación pura, sin lógica).
-  const pendienteDupRef = useRef<{ rotulo: RotuloIngreso; pf: DatosPrefillIngreso } | null>(null)
+  // nonce por sesión de alerta: entra en el uuid_sync del traslado para que
+  // reintentos del mismo modal sean idempotentes y cada nueva detección sea
+  // una operación nueva (no colisiona con el uuid ya consumido — auditoría
+  // 2026-12-22).
+  const pendienteDupRef = useRef<{ rotulo: RotuloIngreso; pf: DatosPrefillIngreso; nonce: string } | null>(null)
   // Espejo en ref para que resolverRotulo ignore escaneos nuevos mientras
   // el modal está abierto (el estado useState llegaría stale al callback).
   const alertaAbiertaRef = useRef(false)
@@ -656,7 +661,7 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
           const saldos = await fetchSaldosLote(rotulo.codigo, rotulo.lote)
           const alerta = evaluarDuplicadoQR(fila.envios ?? [], saldos, detail)
           if (alerta) {
-            pendienteDupRef.current = { rotulo, pf }
+            pendienteDupRef.current = { rotulo, pf, nonce: nuevoNonceSesion() }
             alertaAbiertaRef.current = true
             setAlertaDup(alerta)
             return // espera la decisión del modal (transferir / cancelar / igual)
@@ -718,8 +723,12 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
   // rótulo (cantidad capada por el saldo real: nunca resta stock de otros
   // palets) vía addMovimiento — la MISMA RPC atómica del módulo — y seguir
   // con el prefill normal: el ingreso AQUÍ se completa al pulsar Registrar.
-  // Salida con uuid DETERMINISTA por (recepcionId, origen) → reintentos
-  // idempotentes (checkExistingByUuidSync descarta dobles).
+  // Salida con uuid por (recepcionId, NONCE de sesión, origen): los reintentos
+  // dentro del MISMO modal son idempotentes (checkExistingByUuidSync descarta
+  // dobles) y cada NUEVA detección genera un nonce distinto — un segundo
+  // traslado legítimo desde el mismo origen nunca reutiliza el uuid consumido
+  // por el primero (auditoría 2026-12-22: antes era determinista solo por
+  // origen y la salida se saltaba en silencio → doble conteo).
   async function transferirDuplicadoQR() {
     const pend = pendienteDupRef.current
     const alerta = alertaDup
@@ -749,7 +758,7 @@ export function OcupacionTab({ targetUbicacion, onVolverAStock, volverLabel }: {
             usuarioCorreo: perfil.correo,
             lote: pend.rotulo.lote || undefined,
           },
-          `${pend.rotulo.recepcionId}|TRASLADO|${o.coords.bloque}-${o.coords.torre}-${o.coords.piso}-${o.coords.posicion}`,
+          `${pend.rotulo.recepcionId}|TRASLADO|${pend.nonce}|${o.coords.bloque}-${o.coords.torre}-${o.coords.piso}-${o.coords.posicion}`,
           { refetch: false }
         )
         trasladado += cant

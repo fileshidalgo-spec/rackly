@@ -195,10 +195,11 @@ export function parseCatalogoText(text: string, stats?: ParseStats): CatalogoIte
     if (!codigo || !un) continue
     if (codigo.toLowerCase() === 'codigo' || codigo.toLowerCase() === 'código') continue
     const sbm = parts.length >= 4 ? aNumero(parts[parts.length - 1]) || 0 : 0
+    const par = sanearParUnDescripcion(un.trim(), parts.length >= 4 ? rest.slice(0, -1).join(' ').trim() : rest.join(' ').trim())
     items.push({
       codigo: codigo.trim().toUpperCase(),
-      un: un.trim(),
-      descripcion: parts.length >= 4 ? rest.slice(0, -1).join(' ').trim() : rest.join(' ').trim(),
+      un: par.un,
+      descripcion: par.descripcion,
       stock_big_magic: sbm,
     })
   }
@@ -209,25 +210,100 @@ export function parseCatalogoText(text: string, stats?: ParseStats): CatalogoIte
   return items
 }
 
-// Parsear filas desde un archivo Excel (columnas: CÓDIGO, DESCRIPCIÓN, UN, STOCK BIG MAGIC)
+// ═══ Detección de unidad por VALOR (bug 2026-12-23, «STOCK BIG MAGIC.xlsx») ═══
+// El archivo oficial traía los encabezados desfasados respecto a los datos:
+// bajo «UN» venían los nombres del artículo («ACIDO CITRICO») y bajo
+// «Descripción» la unidad real («KG»). Mapear por nombre de encabezado
+// guardaba el catálogo invertido; ahora el par (un, descripción) se valida
+// por su VALOR y se autocorrige. Regla compartida por la vía Excel y la vía
+// pegar-texto para que ninguna ruta pueda corromper el catálogo.
+const UNIDADES_CONOCIDAS = new Set([
+  'KG', 'UN', 'U', 'LT', 'L', 'GL', 'GAL', 'ML', 'MT', 'M', 'CM', 'MM',
+  'GR', 'G', 'PZ', 'PZA', 'PZAS', 'CJA', 'CAJ', 'RLL', 'ROL', 'BLD', 'SAC', 'DOC',
+  'PAQ', 'SET', 'JGO', 'PAR', 'BULTO', 'BTO', 'TUBO', 'BARRA', 'ESQ', 'KIT',
+  'GLS', 'MT3', 'MT2', 'M3', 'M2', 'MC', 'LT2',
+])
+
+function esUnidadValor(valor: string): boolean {
+  const v = (valor || '').trim().toUpperCase().replace(/\s+/g, ' ')
+  return v.length > 0 && v.length <= 8 && UNIDADES_CONOCIDAS.has(v)
+}
+
+/** Corrige el intercambio UN↔Descripción: si la «descripción» es una unidad
+ *  conocida y la «un» no lo es, vienen invertidos (y viceversa: rescate si
+ *  la un quedó vacía). Sin cambio si el par ya es coherente. */
+function sanearParUnDescripcion(un: string, descripcion: string): { un: string; descripcion: string } {
+  const unEsUnidad = esUnidadValor(un)
+  const descEsUnidad = esUnidadValor(descripcion)
+  if (!un && descEsUnidad) return { un: descripcion, descripcion: '' }
+  if (!unEsUnidad && descEsUnidad) return { un: descripcion, descripcion: un }
+  return { un, descripcion }
+}
+
+// Clasificadores de encabezado por CONTENIDO: el mismo archivo trae «Stock BM»,
+// que no igualaba a «STOCK BIG MAGIC» (match exacto) → TODO el stock quedaba
+// en 0 tras «vaciar catálogo + importar». Contiene > igualdad, con prioridad
+// determinista para no confundir columnas hermanas («STOCK MIN»).
+function encabezadoNormalizado(k: string): string {
+  // Sin tildes («CÓDIGO»/«Descripción»/«Físico» del archivo oficial) y sin
+  // espacios múltiples: la comparación por contenido exige normalizar acentos
+  // o «CÓDIGO» no matchearía 'codigo' (ó ≠ o).
+  return k
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+}
+
+function esEncabezadoCodigo(h: string): boolean {
+  return h === 'codigo' || h === 'code' || h.includes('codig')
+}
+
+function esEncabezadoStock(h: string): boolean {
+  if (h === 'stock big magic' || h.includes('big magic')) return true
+  if (h.includes('stock')) return !h.includes('min') // «STOCK MIN» no es el saldo
+  if (h.includes('saldo') || h.includes('fisic')) return true
+  return h === 'bm' || h.endsWith(' bm') || h.startsWith('bm ')
+}
+
+function esEncabezadoUnidad(h: string): boolean {
+  return h === 'un' || h === 'u' || h === 'um' || h === 'u.m.' || h.includes('unidad')
+}
+
+function esEncabezadoDescripcion(h: string): boolean {
+  return h.includes('descrip')
+}
+
+function valorPorEncabezado(row: Record<string, unknown>, es: (h: string) => boolean): string {
+  for (const [k, v] of Object.entries(row)) {
+    if (es(encabezadoNormalizado(k))) return String(v ?? '').trim()
+  }
+  return ''
+}
+
+// Parsear filas desde un archivo Excel (columnas: CÓDIGO, DESCRIPCIÓN, UN, STOCK BIG MAGIC).
+// 2026-12-23: mapeo por contenido del encabezado («Stock BM» también vale) +
+// saneo UN/Descripción por valor — el archivo oficial traía ambos desfazados
+// y la importación dejaba saldo 0 en los 1,119 ítems.
 export function parseCatalogoExcelRows(rows: Record<string, unknown>[], stats?: ParseStats): CatalogoItem[] {
   if (stats) stats.leidas = rows.length
   const items: CatalogoItem[] = []
   for (const row of rows) {
-    // Buscar columnas por nombre flexible
-    const codigo = findCellValue(row, ['codigo', 'código', 'code', 'CODIGO', 'CÓDIGO'])
-    const descripcion = findCellValue(row, ['descripcion', 'descripción', 'description', 'DESCRIPCION', 'DESCRIPCIÓN', 'DESCRIP'])
-    const un = findCellValue(row, ['un', 'unidad', 'UN', 'Unidad', 'UNIDAD'])
-    const sbmRaw = findCellValue(row, ['stock big magic', 'stock_big_magic', 'stockbm', 'big magic', 'STOCK BIG MAGIC', 'BM'])
+    const codigo = valorPorEncabezado(row, esEncabezadoCodigo)
+    const descripcion = valorPorEncabezado(row, esEncabezadoDescripcion)
+    const un = valorPorEncabezado(row, esEncabezadoUnidad)
+    const sbmRaw = valorPorEncabezado(row, esEncabezadoStock)
 
     if (!codigo) continue
     const codeUpper = codigo.trim().toUpperCase()
     if (codeUpper === 'CODIGO' || codeUpper === 'CÓDIGO' || codeUpper === 'CODE') continue
 
+    const par = sanearParUnDescripcion((un || '').trim(), (descripcion || '').trim())
     items.push({
       codigo: codeUpper,
-      un: (un || '').trim(),
-      descripcion: (descripcion || '').trim(),
+      un: par.un,
+      descripcion: par.descripcion,
       stock_big_magic: aNumero(String(sbmRaw || '0')) || 0,
     })
   }
@@ -236,18 +312,6 @@ export function parseCatalogoExcelRows(rows: Record<string, unknown>[], stats?: 
     stats.ignoradas = stats.leidas - items.length
   }
   return items
-}
-
-function findCellValue(row: Record<string, unknown>, keys: string[]): string {
-  for (const [k, v] of Object.entries(row)) {
-    const keyNorm = k.trim().toLowerCase().replace(/\s+/g, ' ')
-    for (const target of keys) {
-      if (keyNorm === target.toLowerCase().replace(/\s+/g, ' ')) {
-        return String(v ?? '').trim()
-      }
-    }
-  }
-  return ''
 }
 
 /**
